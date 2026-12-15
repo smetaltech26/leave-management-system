@@ -14,7 +14,7 @@ import {
 import { isSupabaseConfigured } from '../lib/supabase';
 import { useModal } from '../contexts/ModalContext';
 import * as api from '../services/supabaseApi';
-import PolicyManagement from './admin/PolicyManagement';
+import { isNovDecRequest, getRequestCalendarYear } from '../lib/leaveTypeUtils';
 import HolidayManagement from './admin/HolidayManagement';
 import AgencyManagement from './admin/AgencyManagement';
 import DepartmentManagement from './admin/DepartmentManagement';
@@ -36,7 +36,7 @@ export default function SettingsPage({
   leaveTypes,
   setLeaveTypes
 }) {
-  const [activeSubTab, setActiveSubTab] = useState('policies'); // policies | leavetypes | holidays | agencies | departments | database
+  const [activeSubTab, setActiveSubTab] = useState('leavetypes'); // leavetypes | holidays | agencies | departments | database
   const isConfigured = isSupabaseConfigured();
   const isSuperAdmin = currentUser?.role === 'SuperAdmin';
   const { showAlert } = useModal();
@@ -47,7 +47,7 @@ export default function SettingsPage({
   const [isResettingDb, setIsResettingDb] = useState(false);
 
   // Danger Zone: Storage Bucket Cleanup state
-  const [storageFileCount, setStorageFileCount] = useState(null);
+  const [storageSummary, setStorageSummary] = useState(null);
   const [isLoadingStorageCount, setIsLoadingStorageCount] = useState(false);
   const [storageCountError, setStorageCountError] = useState('');
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
@@ -56,18 +56,35 @@ export default function SettingsPage({
 
   const requestStats = useMemo(() => {
     const safeRequests = Array.isArray(requests) ? requests : [];
-    const approvalStepsCount = safeRequests.reduce(
+    const now = new Date();
+    const targetResetYear = now.getMonth() + 1 >= 11 ? now.getFullYear() + 1 : now.getFullYear();
+
+    const retainedList = [];
+    const deletableList = [];
+    for (const req of safeRequests) {
+      const reqYear = getRequestCalendarYear(req);
+      if (isNovDecRequest(req) || reqYear >= targetResetYear) {
+        retainedList.push(req);
+      } else {
+        deletableList.push(req);
+      }
+    }
+
+    const deletableStepsCount = deletableList.reduce(
       (sum, req) => sum + (Array.isArray(req.approvers) ? req.approvers.length : 0),
       0
     );
-    const attachmentRowsCount = safeRequests.reduce(
+    const deletableAttachmentsCount = deletableList.reduce(
       (sum, req) => sum + (Array.isArray(req.attachments) ? req.attachments.length : 0),
       0
     );
     return {
-      requestsCount: safeRequests.length,
-      approvalStepsCount,
-      attachmentRowsCount
+      targetResetYear,
+      totalRequestsCount: safeRequests.length,
+      deletableRequestsCount: deletableList.length,
+      retainedRequestsCount: retainedList.length,
+      deletableStepsCount,
+      deletableAttachmentsCount
     };
   }, [requests]);
 
@@ -76,8 +93,8 @@ export default function SettingsPage({
     setIsLoadingStorageCount(true);
     setStorageCountError('');
     try {
-      const files = await api.listAllAttachmentStorageFiles();
-      setStorageFileCount(files.length);
+      const summary = await api.getAttachmentStorageSummary();
+      setStorageSummary(summary);
     } catch (err) {
       console.error('Failed to count storage attachment files:', err);
       setStorageCountError(err?.message || 'ไม่สามารถตรวจสอบจำนวนไฟล์ใน Storage ได้');
@@ -117,13 +134,16 @@ export default function SettingsPage({
       const result = await onResetLeaveRequests(resetInput);
       setIsResetModalOpen(false);
       setResetInput('');
+      loadStorageFileCount();
       await showAlert(
         `รีเซ็ตข้อมูลคำขอลาขึ้นปีใหม่เรียบร้อยแล้ว\n\n` +
-        `• ลบคำขอลาทั้งหมด: ${result.deleted_requests.toLocaleString()} รายการ\n` +
+        `• ลบคำขอลาช่วง ม.ค.–ต.ค.: ${result.deleted_requests.toLocaleString()} รายการ\n` +
         `• ลบประวัติขั้นตอนอนุมัติ: ${result.deleted_approval_steps.toLocaleString()} รายการ\n` +
         `• ลบข้อมูลเอกสารแนบใน DB: ${result.deleted_attachments.toLocaleString()} รายการ\n` +
+        `• เก็บรักษาคำขอลาเดือน พ.ย.–ธ.ค.: ${(result.retained_requests ?? 0).toLocaleString()} รายการ (ไม่นำมาคิดโควต้าปีใหม่)\n` +
+        `• รีเซ็ตโควต้าวันลาปี ${result.reset_quota_year || requestStats.targetResetYear} เริ่มนับใหม่ (ใช้ไป = 0): ${(result.reset_policies_count ?? 0).toLocaleString()} รายการ\n` +
         `• เลขที่คำขอถัดไปพร้อมเริ่มที่: ${result.next_request_id}\n\n` +
-        `ข้อมูลพนักงาน, แผนก, ประเภทการลา, สิทธิ์วันลา และตั้งค่าระบบอื่นๆ ยังคงอยู่ครบถ้วน`,
+        `ข้อมูลพนักงาน, แผนก, ประเภทการลา, สิทธิ์สูงสุดของโควต้า และวันหยุดประจำปียังคงอยู่ครบถ้วน`,
         { type: 'success', title: 'รีเซ็ตข้อมูลขึ้นปีใหม่สำเร็จ' }
       );
     } catch (err) {
@@ -144,15 +164,19 @@ export default function SettingsPage({
     setIsPurgingStorage(true);
     try {
       const result = await api.purgeAttachmentStorageBucket(storageInput);
-      setStorageFileCount(result.remaining_files);
+      await loadStorageFileCount();
       setIsStorageModalOpen(false);
       setStorageInput('');
+      const retainedNote = result.retained_files > 0
+        ? `\n• เก็บรักษาไฟล์แนบของใบลา พ.ย.–ธ.ค. ไว้: ${result.retained_files.toLocaleString()} ไฟล์`
+        : '';
       await showAlert(
-        result.remaining_files === 0
-          ? `ลบไฟล์ใน Storage Bucket (attachments) เรียบร้อยแล้ว\n\n• ลบไฟล์ออกทั้งหมด: ${result.deleted_files.toLocaleString()} ไฟล์\n• ไฟล์คงเหลือ: 0 ไฟล์\n\nรูปโปรไฟล์พนักงานใน Bucket (avatars) ไม่ได้รับผลกระทบ`
-          : `ดำเนินการลบไฟล์บางส่วนแล้ว\n\n• ลบสำเร็จ: ${result.deleted_files.toLocaleString()} ไฟล์\n• คงเหลือ: ${result.remaining_files.toLocaleString()} ไฟล์`,
+        `ดำเนินการลบไฟล์เก่าใน Storage Bucket (attachments) เสร็จสิ้น\n\n` +
+        `• ลบไฟล์เก่าที่ไม่มีใบลาอ้างอิงแล้ว: ${result.deleted_files.toLocaleString()} ไฟล์${retainedNote}\n` +
+        `• ไฟล์คงเหลือใน Bucket: ${result.remaining_files.toLocaleString()} ไฟล์\n\n` +
+        `รูปโปรไฟล์พนักงานใน Bucket (avatars) และไฟล์แนบของใบลา พ.ย.–ธ.ค. ไม่ได้รับผลกระทบ`,
         {
-          type: result.remaining_files === 0 ? 'success' : 'alert',
+          type: 'success',
           title: 'จัดการไฟล์ Storage Bucket เสร็จสิ้น'
         }
       );
@@ -177,23 +201,13 @@ export default function SettingsPage({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-[var(--text-main)] flex items-center space-x-2">
-            <span>ตั้งค่าระบบ & โควตาวันลา</span>
+            <span>ตั้งค่าระบบ</span>
           </h2>
-          <p className="text-xs text-[var(--text-muted)] mt-1">กำหนดสิทธิ์วันลาคงเหลือ, วันหยุดประจำปี และการเชื่อมต่อ Supabase Database</p>
+          <p className="text-xs text-[var(--text-muted)] mt-1">จัดการประเภทการลา, วันหยุดประจำปี, หน่วยงาน, ฝ่าย/แผนก และการเชื่อมต่อ Supabase Database</p>
         </div>
 
         {/* Sub Tabs */}
         <div className="flex flex-wrap gap-1.5 p-1 bg-slate-100 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 self-start sm:self-auto shadow-inner">
-          <button
-            onClick={() => setActiveSubTab('policies')}
-            className={`px-3.5 py-2 text-xs font-bold rounded-xl transition-all ${
-              activeSubTab === 'policies'
-                ? 'bg-blue-600 text-white dark:bg-blue-500/20 dark:text-blue-400 dark:border dark:border-blue-500/40 shadow-sm'
-                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            โควตาวันลา
-          </button>
           <button
             onClick={() => setActiveSubTab('leavetypes')}
             className={`px-3.5 py-2 text-xs font-bold rounded-xl transition-all ${
@@ -246,12 +260,6 @@ export default function SettingsPage({
           </button>
         </div>
       </div>
-
-      {activeSubTab === 'policies' && (
-        <div className="glass-card-clean rounded-3xl p-6 border border-[var(--card-border)] bg-white dark:bg-[var(--card-bg)] shadow-sm">
-          <PolicyManagement userPolicies={userPolicies} setUserPolicies={setUserPolicies} users={users} agencies={agencies} departments={departments} leaveTypes={leaveTypes} />
-        </div>
-      )}
 
       {activeSubTab === 'leavetypes' && (
         <div className="glass-card-clean rounded-3xl p-6 border border-[var(--card-border)] bg-white dark:bg-[var(--card-bg)] shadow-sm">
@@ -342,27 +350,33 @@ export default function SettingsPage({
                       <span>1. รีเซ็ตข้อมูลคำขอลาและเริ่มเลขที่คำขอใหม่ที่ LEV-0001</span>
                     </h4>
                     <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                      ลบข้อมูลคำขอลาเก่า, ประวัติขั้นตอนการอนุมัติ และรายการเอกสารแนบในฐานข้อมูลทั้งหมดแบบ Atomic เพื่อให้เลขที่คำขอลาใหม่เริ่มรันที่ <strong className="font-mono text-red-600 dark:text-red-400">LEV-0001</strong> สำหรับปีใหม่
+                      ลบเฉพาะคำขอลาช่วง <strong>มกราคม–ตุลาคม</strong> (พร้อมประวัติอนุมัติและรายการไฟล์แนบที่เกี่ยวข้อง) แต่ <strong>คงเหลือประวัติเดือนพฤศจิกายน–ธันวาคมของทุกปีไว้</strong> (เติมปีนำหน้าเลขที่ เช่น <code className="font-mono">2026-LEV-0846</code> และไม่นำมาคิดโควต้า) พร้อมรีเซ็ตโควต้าวันลาเริ่มนับใหม่วันที่ 1 มกราคม ปี {requestStats.targetResetYear} และเริ่มเลขที่คำขอใหม่ที่ <strong className="font-mono text-red-600 dark:text-red-400">LEV-0001</strong>
                     </p>
 
                     {/* Live Counts */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2">
-                      <div className="rounded-xl p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80">
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">คำขอลาปัจจุบัน</div>
-                        <div className="text-lg font-extrabold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                          {requestStats.requestsCount.toLocaleString()} <span className="text-xs font-medium text-slate-500">รายการ</span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
+                      <div className="rounded-xl p-3 bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50">
+                        <div className="text-[11px] text-rose-600 dark:text-rose-400">จะถูกลบ (ม.ค.–ต.ค.)</div>
+                        <div className="text-lg font-extrabold text-rose-700 dark:text-rose-300 tabular-nums mt-0.5">
+                          {requestStats.deletableRequestsCount.toLocaleString()} <span className="text-xs font-medium">รายการ</span>
+                        </div>
+                      </div>
+                      <div className="rounded-xl p-3 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50">
+                        <div className="text-[11px] text-emerald-700 dark:text-emerald-400">คงเหลือไว้ (พ.ย.–ธ.ค.)</div>
+                        <div className="text-lg font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">
+                          {requestStats.retainedRequestsCount.toLocaleString()} <span className="text-xs font-medium">รายการ</span>
                         </div>
                       </div>
                       <div className="rounded-xl p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80">
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">ประวัติขั้นตอนอนุมัติ</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">ประวัติอนุมัติที่จะลบ</div>
                         <div className="text-lg font-extrabold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                          {requestStats.approvalStepsCount.toLocaleString()} <span className="text-xs font-medium text-slate-500">รายการ</span>
+                          {requestStats.deletableStepsCount.toLocaleString()} <span className="text-xs font-medium text-slate-500">รายการ</span>
                         </div>
                       </div>
                       <div className="rounded-xl p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80">
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">ข้อมูลเอกสารแนบ (DB)</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">รายการไฟล์แนบที่จะลบ</div>
                         <div className="text-lg font-extrabold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                          {requestStats.attachmentRowsCount.toLocaleString()} <span className="text-xs font-medium text-slate-500">รายการ</span>
+                          {requestStats.deletableAttachmentsCount.toLocaleString()} <span className="text-xs font-medium text-slate-500">รายการ</span>
                         </div>
                       </div>
                     </div>
@@ -370,7 +384,7 @@ export default function SettingsPage({
                     <div className="flex items-start gap-2 pt-1 text-[11px] text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>
-                        <strong>ข้อมูลที่ไม่ถูกแตะต้อง:</strong> พนักงาน, หน่วยงาน, ฝ่าย/แผนก, ประเภทการลา, สิทธิ์/โควตาวันลา, วันหยุดประจำปี และสิทธิ์การใช้งานระบบทั้งหมด
+                        <strong>เก็บรักษาไว้:</strong> ใบลาเดือน พ.ย.–ธ.ค. ของทุกปี (ไม่นับในโควต้าปีใหม่), พนักงาน, หน่วยงาน, แผนก, ประเภทการลา, สิทธิ์โควต้าสูงสุด (เริ่มใช้ไป = 0 วันที่ 1 ม.ค.), วันหยุดประจำปี และสิทธิ์การใช้งานระบบทั้งหมด
                       </span>
                     </div>
                   </div>
@@ -398,28 +412,41 @@ export default function SettingsPage({
                   <div className="space-y-2 flex-1 min-w-0">
                     <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                       <HardDrive className="w-4 h-4 text-orange-500 shrink-0" />
-                      <span>2. ลบไฟล์เอกสารแนบทั้งหมดใน Storage Bucket (attachments)</span>
+                      <span>2. ลบไฟล์เอกสารแนบเก่าใน Storage Bucket (attachments)</span>
                     </h4>
                     <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                      ล้างไฟล์รูปภาพ/ใบรับรองแพทย์เก่าทั้งหมดออกจาก Supabase Storage Bucket <code className="font-mono text-orange-600 dark:text-orange-400">attachments</code> เพื่อคืนพื้นที่จัดเก็บสำหรับปีใหม่ (แนะนำให้กดหลังจากรีเซ็ตคำขอลาเรียบร้อยแล้ว)
+                      ล้างเฉพาะไฟล์รูปภาพ/ใบรับรองแพทย์ของใบลาที่ถูกลบไปแล้วออกจาก Supabase Storage Bucket <code className="font-mono text-orange-600 dark:text-orange-400">attachments</code> โดย <strong>จะเก็บรักษาไฟล์แนบของใบลาเดือน พ.ย.–ธ.ค. ที่ยังอยู่ในระบบไว้ครบถ้วน</strong> (แนะนำให้กดหลังจากรีเซ็ตคำขอลาเรียบร้อยแล้ว)
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
                       <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 text-xs">
-                        <span className="text-slate-500 dark:text-slate-400">ไฟล์ใน Bucket attachments:</span>
+                        <span className="text-slate-500 dark:text-slate-400">ไฟล์ทั้งหมด:</span>
                         {isLoadingStorageCount ? (
                           <span className="inline-flex items-center gap-1 font-bold text-slate-600 dark:text-slate-300">
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             กำลังนับ...
                           </span>
-                        ) : storageFileCount !== null ? (
+                        ) : storageSummary !== null ? (
                           <span className="font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
-                            {storageFileCount.toLocaleString()} ไฟล์
+                            {storageSummary.total_files.toLocaleString()} ไฟล์
                           </span>
                         ) : (
                           <span className="font-medium text-slate-500">-</span>
                         )}
                       </div>
+
+                      {storageSummary !== null && !isLoadingStorageCount && (
+                        <>
+                          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-xs text-emerald-700 dark:text-emerald-300">
+                            <span>ผูกกับใบลาที่เก็บไว้:</span>
+                            <strong className="tabular-nums">{storageSummary.retained_files.toLocaleString()} ไฟล์</strong>
+                          </div>
+                          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-800/50 text-xs text-orange-700 dark:text-orange-300">
+                            <span>ไฟล์เก่าพร้อมลบ:</span>
+                            <strong className="tabular-nums">{storageSummary.orphan_files.toLocaleString()} ไฟล์</strong>
+                          </div>
+                        </>
+                      )}
 
                       <button
                         type="button"
@@ -439,7 +466,7 @@ export default function SettingsPage({
                     <div className="flex items-start gap-2 pt-1 text-[11px] text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>
-                        <strong>ปลอดภัยต่อรูปพนักงาน:</strong> ลบเฉพาะไฟล์ใน Bucket <code className="font-mono">attachments</code> เท่านั้น ไม่แตะรูปโปรไฟล์ใน Bucket <code className="font-mono">avatars</code>
+                        <strong>ปลอดภัยต่อรูปพนักงานและใบลา พ.ย.–ธ.ค.:</strong> ลบเฉพาะไฟล์เก่าที่ไม่มีใบลาอ้างอิงแล้วใน Bucket <code className="font-mono">attachments</code> เท่านั้น ไม่แตะไฟล์ของใบลาที่เก็บไว้และไม่แตะ Bucket <code className="font-mono">avatars</code>
                       </span>
                     </div>
                   </div>
@@ -447,7 +474,7 @@ export default function SettingsPage({
                   <div className="shrink-0 flex items-center lg:pt-1">
                     <button
                       type="button"
-                      disabled={!isConfigured || isPurgingStorage || storageFileCount === 0}
+                      disabled={!isConfigured || isPurgingStorage || (storageSummary !== null && storageSummary.orphan_files === 0)}
                       onClick={() => {
                         setStorageInput('');
                         setIsStorageModalOpen(true);
@@ -455,7 +482,7 @@ export default function SettingsPage({
                       className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
                     >
                       <HardDrive className="w-4 h-4" />
-                      <span>ลบไฟล์ใน Storage Bucket</span>
+                      <span>ลบไฟล์เก่าใน Storage Bucket</span>
                     </button>
                   </div>
                 </div>
@@ -519,19 +546,20 @@ export default function SettingsPage({
             {/* Scrollable Body */}
             <div className="p-4 sm:p-5 flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-4 text-sm">
               <div className="rounded-xl p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 space-y-1.5 text-xs text-red-800 dark:text-red-200">
-                <p className="font-bold">รายการที่จะถูกลบออกจากฐานข้อมูลทันที:</p>
+                <p className="font-bold">รายการที่จะถูกลบออกจากฐานข้อมูลทันที (ช่วง ม.ค.–ต.ค.):</p>
                 <ul className="list-disc pl-5 space-y-1">
-                  <li>คำขอลาทั้งหมด: <strong>{requestStats.requestsCount.toLocaleString()} รายการ</strong></li>
-                  <li>ประวัติขั้นตอนการอนุมัติ: <strong>{requestStats.approvalStepsCount.toLocaleString()} รายการ</strong></li>
-                  <li>ข้อมูลเอกสารแนบใน DB: <strong>{requestStats.attachmentRowsCount.toLocaleString()} รายการ</strong></li>
+                  <li>คำขอลาช่วง ม.ค.–ต.ค.: <strong>{requestStats.deletableRequestsCount.toLocaleString()} รายการ</strong></li>
+                  <li>ประวัติขั้นตอนการอนุมัติที่เกี่ยวข้อง: <strong>{requestStats.deletableStepsCount.toLocaleString()} รายการ</strong></li>
+                  <li>รายการเอกสารแนบใน DB ที่เกี่ยวข้อง: <strong>{requestStats.deletableAttachmentsCount.toLocaleString()} รายการ</strong></li>
                 </ul>
                 <p className="pt-1 font-semibold">
-                  หลังรีเซ็ต เลขที่คำขอลาถัดไปจะเริ่มใหม่ที่ <code className="font-mono px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/60">LEV-0001</code>
+                  หลังรีเซ็ต เลขที่คำขอลาใหม่จะเริ่มที่ <code className="font-mono px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/60">LEV-0001</code> และโควต้าปี {requestStats.targetResetYear} จะเริ่มนับใหม่ (ใช้ไป = 0) ตั้งแต่วันที่ 1 มกราคม
                 </p>
               </div>
 
-              <div className="rounded-xl p-3.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 text-xs text-emerald-800 dark:text-emerald-200">
-                <strong>ไม่แตะต้อง:</strong> ข้อมูลพนักงาน, หน่วยงาน, แผนก, ประเภทการลา, สิทธิ์/โควตาวันลา, วันหยุดประจำปี และสิทธิ์การใช้งานระบบ
+              <div className="rounded-xl p-3.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 text-xs text-emerald-800 dark:text-emerald-200 space-y-1">
+                <p><strong>เก็บรักษาไว้ (ไม่ลบ):</strong> ใบลาเดือน <strong>พฤศจิกายน–ธันวาคม</strong> จำนวน <strong>{requestStats.retainedRequestsCount.toLocaleString()} รายการ</strong> (เติมปีนำหน้าเลขที่คำขอและไม่นำมาคิดโควต้าปีใหม่)</p>
+                <p><strong>ไม่แตะต้อง:</strong> ข้อมูลพนักงาน, หน่วยงาน, แผนก, ประเภทการลา, สิทธิ์โควต้าสูงสุด, วันหยุดประจำปี และสิทธิ์การใช้งานระบบ</p>
               </div>
 
               <div className="space-y-2">
@@ -650,16 +678,16 @@ export default function SettingsPage({
             <div className="p-4 sm:p-5 flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-4 text-sm">
               <div className="rounded-xl p-3.5 bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-900/50 space-y-1.5 text-xs text-orange-800 dark:text-orange-200">
                 <p className="font-bold">
-                  ไฟล์ใน Bucket <code className="font-mono">attachments</code> ที่จะถูกลบถาวร:{' '}
-                  <strong>{storageFileCount !== null ? `${storageFileCount.toLocaleString()} ไฟล์` : 'ทั้งหมด'}</strong>
+                  ไฟล์เก่าที่ไม่มีใบลาอ้างอิงใน Bucket <code className="font-mono">attachments</code> ที่จะถูกลบถาวร:{' '}
+                  <strong>{storageSummary !== null ? `${storageSummary.orphan_files.toLocaleString()} ไฟล์` : 'ทั้งหมดที่ไม่มีใบลาอ้างอิง'}</strong>
                 </p>
                 <p>
-                  หากยังมีคำขอลาเก่าค้างอยู่ในระบบ ลิงก์ดูไฟล์แนบของใบลาเหล่านั้นจะไม่สามารถเปิดดูได้หลังลบไฟล์
+                  ไฟล์แนบที่ยังผูกอยู่กับใบลาในระบบ (เช่น ใบลา พ.ย.–ธ.ค. ที่เก็บไว้ {storageSummary !== null ? `${storageSummary.retained_files.toLocaleString()} ไฟล์` : ''}) จะถูก <strong>เก็บรักษาไว้โดยไม่ถูกลบ</strong>
                 </p>
               </div>
 
               <div className="rounded-xl p-3.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 text-xs text-emerald-800 dark:text-emerald-200">
-                <strong>ปลอดภัย:</strong> รูปโปรไฟล์พนักงานใน Bucket <code className="font-mono">avatars</code> จะไม่ถูกลบ
+                <strong>ปลอดภัย:</strong> รูปโปรไฟล์พนักงานใน Bucket <code className="font-mono">avatars</code> และไฟล์ของใบลาที่ยังคงอยู่ในระบบจะไม่ถูกลบ
               </div>
 
               <div className="space-y-2">

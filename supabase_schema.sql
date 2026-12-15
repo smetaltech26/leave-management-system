@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS public.user_policies (
     used_days NUMERIC(5,2) DEFAULT 0 NOT NULL,
     remaining_days NUMERIC(5,2) GENERATED ALWAYS AS (max_days - used_days) STORED,
     year INT DEFAULT EXTRACT(YEAR FROM CURRENT_DATE) NOT NULL,
+    effective_date DATE, -- วันที่เริ่มมีสิทธิ์ลา (เช่น ลาพักร้อน), NULL = ใช้สิทธิ์ได้ทันที
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     UNIQUE(user_id, leave_type, year)
 );
@@ -62,6 +63,7 @@ CREATE TABLE IF NOT EXISTS public.leave_requests (
     current_step INT DEFAULT 1 NOT NULL,
     total_steps INT DEFAULT 1 NOT NULL,
     reject_reason TEXT,
+    exclude_from_quota BOOLEAN DEFAULT false NOT NULL, -- true = รายการ พ.ย.–ธ.ค. ที่เก็บไว้หลังรีเซ็ต (ไม่นำมาคิดโควต้าปีใหม่)
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );

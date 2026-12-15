@@ -1,15 +1,17 @@
 import React from 'react';
 import { X, Plane, BriefcaseMedical, Briefcase, HelpCircle, CalendarClock, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
 import { getLeaveTypeMeta } from '../ui/LeaveTypeBadge';
+import { getQuotaLeaveTypeOptions, getActivePoliciesForUser, findUserPolicyForLeaveType, isSickLeaveType, isAnnualLeaveType, formatDateDMY, normalizeEffectiveDate } from '../../lib/leaveTypeUtils';
 
 export default function UserProfileModal({ user, userPolicies, requests, agencies = [], departments = [], onClose, leaveTypes = [] }) {
   if (!user) return null;
 
-  // กรองนโยบายวันลาเฉพาะของพนักงานคนนี้
-  const userPolicyData = userPolicies.filter(p => p.user_id === user.id);
+  // กรองนโยบายวันลาเฉพาะปีล่าสุดของพนักงานคนนี้
+  const userPolicyData = getActivePoliciesForUser(userPolicies, user.id);
   
-  // หาโควต้าตามประเภท
-  const getPolicy = (type) => userPolicyData.find(p => p.leave_type === type) || { max_days: 0, used_days: 0, remaining_days: 0 };
+  // หาโควต้าตามประเภท (รองรับโควต้าลาป่วยรวม)
+  const quotaLeaveTypes = getQuotaLeaveTypeOptions(leaveTypes);
+  const getPolicy = (type) => findUserPolicyForLeaveType(userPolicyData, user.id, type) || { max_days: 0, used_days: 0, remaining_days: 0 };
 
   // คำนวณเปอร์เซ็นต์
   const getPercent = (used, max) => max > 0 ? Math.min(Math.round((used / max) * 100), 100) : 0;
@@ -71,8 +73,8 @@ export default function UserProfileModal({ user, userPolicies, requests, agencie
           
           {/* Quota Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            {leaveTypes.length > 0 ? (
-              leaveTypes.map(lt => {
+            {quotaLeaveTypes.length > 0 ? (
+              quotaLeaveTypes.map(lt => {
                 const policy = getPolicy(lt.name);
                 const bgColors = lt.bg.replace('bg-', '');
                 const textColors = lt.color.replace('text-', '');
@@ -92,6 +94,14 @@ export default function UserProfileModal({ user, userPolicies, requests, agencie
                     </div>
                     <div className="mt-3 sm:mt-4">
                       <div className="text-xs sm:text-sm font-bold text-[var(--text-main)] truncate" title={lt.name}>{lt.name}</div>
+                      {isSickLeaveType(lt.name) && (
+                        <div className="text-[9px] sm:text-[10px] text-rose-500/80 dark:text-rose-400/80 truncate">รวมมี/ไม่มีใบรับรองฯ</div>
+                      )}
+                      {isAnnualLeaveType(lt.name) && normalizeEffectiveDate(policy.effective_date) && (
+                        <div className="text-[9px] sm:text-[10px] text-amber-600 dark:text-amber-400 font-semibold truncate">
+                          เริ่มสิทธิ์ {formatDateDMY(policy.effective_date)}
+                        </div>
+                      )}
                       <div className="text-[10px] sm:text-xs text-[var(--text-muted)] mb-1.5 sm:mb-2 truncate">ใช้ไป {policy.used_days || 0}/{policy.max_days || 0} วัน</div>
                       <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                         <div className={`h-full ${lt.bg} rounded-full`} style={{ width: `${getPercent(policy.used_days, policy.max_days)}%` }}></div>

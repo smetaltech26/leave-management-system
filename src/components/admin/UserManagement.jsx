@@ -1,10 +1,27 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
-import { Search, Plus, Edit2, Trash2, Shield, User, MapPin, X, Save, Users, UserCheck, Hourglass, Eye, Upload, ChevronLeft, ChevronRight, Loader2, Lock } from 'lucide-react';
+import React, { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { Search, Plus, Edit2, Trash2, Shield, User, MapPin, X, Save, Users, UserCheck, Hourglass, Eye, Upload, ChevronLeft, ChevronRight, Loader2, Lock, CalendarCheck2, Sparkles, Info } from 'lucide-react';
 import UserProfileModal from './UserProfileModal';
+import { getLeaveTypeMeta } from '../ui/LeaveTypeBadge';
 import { useModal } from '../../contexts/ModalContext';
 import * as api from '../../services/supabaseApi';
+import {
+  getQuotaLeaveTypeOptions,
+  getDefaultMaxDays,
+  getPolicyLeaveType,
+  isSickLeaveType,
+  isAnnualLeaveType,
+  formatDateDMY
+} from '../../lib/leaveTypeUtils';
+import {
+  buildStandardQuotaDrafts,
+  loadEditableQuotasForUser,
+  syncUserQuotasWithApi,
+  applySyncedQuotasToState,
+  getNextAvailableQuotaDefault
+} from '../../lib/userQuotaSync';
 
-export default function UserManagement({ users, setUsers, pendingCount = 0, userPolicies = [], requests = [], agencies = [], departments = [], leaveTypes = [] }) {
+export default function UserManagement({ users, setUsers, pendingCount = 0, userPolicies = [], setUserPolicies, requests = [], agencies = [], departments = [], leaveTypes = [] }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 24;
@@ -20,6 +37,9 @@ export default function UserManagement({ users, setUsers, pendingCount = 0, user
   const [editingUser, setEditingUser] = useState(null);
   const [viewingUser, setViewingUser] = useState(null);
 
+  const currentYear = new Date().getFullYear();
+  const quotaLeaveTypeOptions = useMemo(() => getQuotaLeaveTypeOptions(leaveTypes), [leaveTypes]);
+
   // ฟอร์มสำหรับพนักงานใหม่/แก้ไข
   const [formData, setFormData] = useState({
     id: '',
@@ -31,6 +51,16 @@ export default function UserManagement({ users, setUsers, pendingCount = 0, user
     role: 'Employee',
     line_user_id: '',
     avatar_url: '',
+    employee_id: '',
+  });
+
+  // โควต้าวันลาของพนักงานที่กำลังเพิ่มหรือแก้ไข
+  const [quotaDrafts, setQuotaDrafts] = useState([]);
+  const [newQuotaForm, setNewQuotaForm] = useState({
+    leave_type: 'ลาป่วย',
+    max_days: 30,
+    used_days: 0,
+    effective_date: ''
   });
 
   const sortedUsers = [...users].sort((a, b) => {
@@ -85,6 +115,9 @@ export default function UserManagement({ users, setUsers, pendingCount = 0, user
         avatar_url: user.avatar_url || '',
         employee_id: user.employee_id || '',
       });
+      const existingQuotas = loadEditableQuotasForUser(userPolicies, user.id, currentYear);
+      setQuotaDrafts(existingQuotas);
+      setNewQuotaForm(getNextAvailableQuotaDefault(leaveTypes, existingQuotas));
     } else {
       setEditingUser(null);
       // หาเลข UID ที่มีค่าสูงสุดในระบบ แล้วบวก 1 เพื่อไม่ให้ซ้ำกับคนที่ถูกลบไปแล้ว
@@ -107,13 +140,101 @@ export default function UserManagement({ users, setUsers, pendingCount = 0, user
         avatar_url: '',
         employee_id: '',
       });
+      const defaultQuotas = buildStandardQuotaDrafts(leaveTypes, currentYear);
+      setQuotaDrafts(defaultQuotas);
+      setNewQuotaForm(getNextAvailableQuotaDefault(leaveTypes, defaultQuotas));
     }
     setIsModalOpen(true);
   };
 
   const handleCloseModal = () => {
+    if (isSubmitting) return;
     setIsModalOpen(false);
     setEditingUser(null);
+  };
+
+  // ปิด Modal ด้วยปุ่ม Escape เมื่อไม่ได้กำลังบันทึก
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !isSubmitting) {
+        setIsModalOpen(false);
+        setEditingUser(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isModalOpen, isSubmitting]);
+
+  const handleNewQuotaTypeChange = (selectedType) => {
+    const policyType = getPolicyLeaveType(selectedType);
+    const existing = quotaDrafts.find(q => getPolicyLeaveType(q.leave_type) === policyType);
+    if (existing) {
+      setNewQuotaForm({
+        leave_type: policyType,
+        max_days: existing.max_days,
+        used_days: existing.used_days,
+        effective_date: isAnnualLeaveType(policyType) ? (existing.effective_date || '') : ''
+      });
+    } else {
+      setNewQuotaForm({
+        leave_type: policyType,
+        max_days: getDefaultMaxDays(policyType),
+        used_days: 0,
+        effective_date: ''
+      });
+    }
+  };
+
+  const handleAddOrUpdateQuotaDraft = () => {
+    const policyType = getPolicyLeaveType(newQuotaForm.leave_type);
+    if (!policyType) return;
+    const maxDays = newQuotaForm.max_days === '' ? 0 : Number(newQuotaForm.max_days);
+    const usedDays = newQuotaForm.used_days === '' ? 0 : Number(newQuotaForm.used_days);
+    if (!Number.isFinite(maxDays) || maxDays < 0 || maxDays > 365) return;
+    if (!Number.isFinite(usedDays) || usedDays < 0 || usedDays > 365) return;
+    const effectiveDate = isAnnualLeaveType(policyType) ? (newQuotaForm.effective_date || '') : '';
+
+    let nextDrafts;
+    const idx = quotaDrafts.findIndex(q => getPolicyLeaveType(q.leave_type) === policyType);
+    if (idx !== -1) {
+      nextDrafts = [...quotaDrafts];
+      nextDrafts[idx] = { ...nextDrafts[idx], max_days: maxDays, used_days: usedDays, effective_date: effectiveDate };
+    } else {
+      nextDrafts = [
+        ...quotaDrafts,
+        { id: null, leave_type: policyType, max_days: maxDays, used_days: usedDays, year: currentYear, effective_date: effectiveDate }
+      ];
+    }
+    setQuotaDrafts(nextDrafts);
+    setNewQuotaForm(getNextAvailableQuotaDefault(leaveTypes, nextDrafts));
+  };
+
+  const handleUpdateQuotaDraftField = (leaveType, field, rawValue) => {
+    const parsed = field === 'effective_date' ? rawValue : (rawValue === '' ? '' : Number(rawValue));
+    setQuotaDrafts(prev =>
+      prev.map(item =>
+        item.leave_type === leaveType
+          ? { ...item, [field]: parsed }
+          : item
+      )
+    );
+  };
+
+  const handleRemoveQuotaDraft = (leaveType) => {
+    const nextDrafts = quotaDrafts.filter(item => item.leave_type !== leaveType);
+    setQuotaDrafts(nextDrafts);
+    setNewQuotaForm(getNextAvailableQuotaDefault(leaveTypes, nextDrafts));
+  };
+
+  const handleFillStandardQuotas = () => {
+    const standards = buildStandardQuotaDrafts(leaveTypes, currentYear);
+    const existingTypes = new Set(quotaDrafts.map(q => getPolicyLeaveType(q.leave_type)));
+    const additions = standards.filter(s => !existingTypes.has(s.leave_type));
+    if (additions.length === 0) return;
+    const nextDrafts = [...quotaDrafts, ...additions];
+    setQuotaDrafts(nextDrafts);
+    setNewQuotaForm(getNextAvailableQuotaDefault(leaveTypes, nextDrafts));
   };
 
   const handleFileChange = (e) => {
@@ -170,6 +291,22 @@ export default function UserManagement({ users, setUsers, pendingCount = 0, user
 
     setIsSubmitting(true);
 
+    // ตรวจสอบความถูกต้องของตัวเลขโควต้าวันลาก่อนบันทึก
+    for (const q of quotaDrafts) {
+      const maxVal = q.max_days === '' ? NaN : Number(q.max_days);
+      const usedVal = q.used_days === '' ? 0 : Number(q.used_days);
+      if (!Number.isFinite(maxVal) || maxVal < 0 || maxVal > 365) {
+        await showAlert(`กรุณาระบุสิทธิ์ทั้งหมดของ "${q.leave_type}" ให้ถูกต้อง (0 - 365 วัน)`, { type: 'error', title: 'ข้อมูลโควต้าไม่ถูกต้อง' });
+        setIsSubmitting(false);
+        return;
+      }
+      if (!Number.isFinite(usedVal) || usedVal < 0 || usedVal > 365) {
+        await showAlert(`กรุณาระบุวันลาที่ใช้ไปแล้วของ "${q.leave_type}" ให้ถูกต้อง (0 - 365 วัน)`, { type: 'error', title: 'ข้อมูลโควต้าไม่ถูกต้อง' });
+        setIsSubmitting(false);
+        return;
+      }
+    }
+
     try {
       if (editingUser) {
         // อัปเดตพนักงานเดิม
@@ -188,8 +325,35 @@ export default function UserManagement({ users, setUsers, pendingCount = 0, user
 
         const updated = await api.adminUpdateUser(payload);
         setUsers(prev => prev.map(u => u.id === editingUser.id ? { ...u, ...updated } : u));
-        handleCloseModal();
-        await showAlert("บันทึกการแก้ไขข้อมูลพนักงานเรียบร้อยแล้วค่ะ ✨", { type: 'success', title: 'สำเร็จ' });
+
+        let quotaError = null;
+        try {
+          const syncResult = await syncUserQuotasWithApi({
+            api,
+            userId: editingUser.id,
+            drafts: quotaDrafts,
+            originalPolicies: userPolicies,
+            year: currentYear
+          });
+          if (typeof setUserPolicies === 'function') {
+            setUserPolicies(prev => applySyncedQuotasToState(prev, syncResult));
+          }
+        } catch (qErr) {
+          console.error("Sync User Quotas Error:", qErr);
+          quotaError = qErr;
+        }
+
+        setIsModalOpen(false);
+        setEditingUser(null);
+
+        if (quotaError) {
+          await showAlert(
+            `บันทึกข้อมูลพนักงานเรียบร้อยแล้ว แต่ไม่สามารถอัปเดตโควต้าวันลาบางรายการได้: ${quotaError.message || quotaError}`,
+            { type: 'error', title: 'บันทึกโควต้าไม่ครบถ้วน' }
+          );
+        } else {
+          await showAlert("บันทึกการแก้ไขข้อมูลพนักงานและโควต้าวันลาเรียบร้อยแล้วค่ะ ✨", { type: 'success', title: 'สำเร็จ' });
+        }
       } else {
         // เพิ่มพนักงานใหม่
         const payload = {
@@ -207,8 +371,36 @@ export default function UserManagement({ users, setUsers, pendingCount = 0, user
 
         const created = await api.adminCreateUser(payload);
         setUsers(prev => [...prev, created]);
-        handleCloseModal();
-        await showAlert(`เพิ่มพนักงานใหม่รหัส ${formData.id} และสร้างบัญชีเข้าใช้งานเรียบร้อยแล้วค่ะ 🎉`, { type: 'success', title: 'เพิ่มพนักงานสำเร็จ' });
+        const targetUserId = created?.id || formData.id;
+
+        let quotaError = null;
+        try {
+          const syncResult = await syncUserQuotasWithApi({
+            api,
+            userId: targetUserId,
+            drafts: quotaDrafts,
+            originalPolicies: [],
+            year: currentYear
+          });
+          if (typeof setUserPolicies === 'function') {
+            setUserPolicies(prev => applySyncedQuotasToState(prev, syncResult));
+          }
+        } catch (qErr) {
+          console.error("Create User Quotas Error:", qErr);
+          quotaError = qErr;
+        }
+
+        setIsModalOpen(false);
+        setEditingUser(null);
+
+        if (quotaError) {
+          await showAlert(
+            `เพิ่มพนักงานใหม่รหัส ${targetUserId} เรียบร้อยแล้ว แต่ไม่สามารถบันทึกโควต้าวันลาบางรายการได้: ${quotaError.message || quotaError}`,
+            { type: 'error', title: 'บันทึกโควต้าไม่ครบถ้วน' }
+          );
+        } else {
+          await showAlert(`เพิ่มพนักงานใหม่รหัส ${targetUserId} พร้อมกำหนดโควต้าวันลาเรียบร้อยแล้วค่ะ 🎉`, { type: 'success', title: 'เพิ่มพนักงานสำเร็จ' });
+        }
       }
     } catch (err) {
       console.error("Save User Error:", err);
@@ -231,6 +423,9 @@ export default function UserManagement({ users, setUsers, pendingCount = 0, user
       try {
         await api.adminDeleteUser(id);
         setUsers(prev => prev.filter(u => u.id !== id));
+        if (typeof setUserPolicies === 'function') {
+          setUserPolicies(prev => prev.filter(p => p.user_id !== id));
+        }
         await showAlert("ลบพนักงานออกจากระบบเรียบร้อยแล้วค่ะ ✨", { type: 'success', title: 'ลบสำเร็จ' });
       } catch (err) {
         console.error("Delete User Error:", err);
@@ -524,195 +719,534 @@ export default function UserManagement({ users, setUsers, pendingCount = 0, user
         )}
       </div>
 
-      {/* Modal เพิ่ม/แก้ไขพนักงาน */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-start md:items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md max-h-[calc(100svh-2rem)] md:max-h-[85dvh] min-h-0 rounded-3xl shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col">
-            <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-800/50 shrink-0">
-              <h3 className="font-bold text-lg text-[var(--text-main)]">
-                {editingUser ? 'แก้ไขข้อมูลพนักงาน' : 'เพิ่มพนักงานใหม่'}
-              </h3>
-              <button onClick={handleCloseModal} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-full transition-colors">
+      {/* Modal เพิ่ม/แก้ไขพนักงาน + กำหนดโควต้าวันลา (iOS Safari Ready + Portal) */}
+      {isModalOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[9999] flex items-start md:items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
+          style={{
+            paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+            paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))'
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="user-modal-title"
+          onClick={handleCloseModal}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 w-full max-w-2xl max-h-[calc(100svh-1.5rem)] md:max-h-[88dvh] min-h-0 rounded-3xl shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Fixed Header */}
+            <div className="px-5 py-4 sm:px-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/90 dark:bg-slate-800/50 shrink-0">
+              <div className="min-w-0 pr-3">
+                <h3 id="user-modal-title" className="font-bold text-lg text-[var(--text-main)] truncate">
+                  {editingUser ? 'แก้ไขข้อมูลพนักงาน' : 'เพิ่มพนักงานใหม่'}
+                </h3>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  จัดการข้อมูลส่วนตัว บัญชีเข้าใช้งาน และโควต้าวันลาประจำปี {currentYear} จบในหน้าเดียว
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="ปิดหน้าต่าง"
+                disabled={isSubmitting}
+                onClick={handleCloseModal}
+                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-full transition-colors disabled:opacity-50"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveUser} className="p-6 flex-1 min-h-0 overflow-y-auto space-y-4 custom-scrollbar">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">UID (รหัสระบบ)</label>
-                  <input 
-                    type="text" 
-                    value={formData.id} 
-                    disabled
-                    className="w-full px-4 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700 rounded-xl text-sm" 
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">ID (รหัสพนักงาน) <span className="text-rose-500">*</span></label>
-                  <input 
-                    type="text" 
-                    required
-                    value={formData.employee_id} 
-                    onChange={(e) => setFormData({...formData, employee_id: e.target.value})}
-                    placeholder="เช่น 150, 272"
-                    className="w-full px-4 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none" 
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">ระดับสิทธิ์ (Role) <span className="text-rose-500">*</span></label>
-                  <select 
-                    value={formData.role} 
-                    onChange={(e) => setFormData({...formData, role: e.target.value})}
-                    className="w-full px-4 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                  >
-                    <option value="Employee">User (พนักงาน)</option>
-                    <option value="SuperUser">SuperUser (หัวหน้า/รอง)</option>
-                    <option value="Admin">Admin / Manager (บุคคล/ผู้จัดการ)</option>
-                    <option value="SuperAdmin">SuperAdmin</option>
-                  </select>
-                </div>
-              </div>
+            {/* Scrollable Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-4 sm:p-6">
+              <form id="user-management-form" onSubmit={handleSaveUser} className="space-y-6">
+                {/* Section 1: ข้อมูลพนักงาน */}
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <div className="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                      <User className="w-4 h-4" />
+                    </div>
+                    <h4 className="text-sm font-bold text-[var(--text-main)]">ข้อมูลพนักงานและบัญชีผู้ใช้</h4>
+                  </div>
 
-              <div>
-                <label className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">ชื่อ-นามสกุล <span className="text-rose-500">*</span></label>
-                <input 
-                  type="text" 
-                  required
-                  value={formData.fullname} 
-                  onChange={(e) => setFormData({...formData, fullname: e.target.value})}
-                  className="w-full px-4 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none" 
-                  placeholder="เช่น สมชาย ใจดี"
-                />
-              </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                    <div>
+                      <label htmlFor="emp-uid" className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">UID (รหัสระบบ)</label>
+                      <input
+                        id="emp-uid"
+                        type="text"
+                        value={formData.id}
+                        disabled
+                        className="w-full px-3.5 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700 rounded-xl text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="emp-code" className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">ID (รหัสพนักงาน) <span className="text-rose-500">*</span></label>
+                      <input
+                        id="emp-code"
+                        type="text"
+                        required
+                        value={formData.employee_id}
+                        onChange={(e) => setFormData({ ...formData, employee_id: e.target.value })}
+                        placeholder="เช่น 150, 272"
+                        className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="emp-role" className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">ระดับสิทธิ์ (Role) <span className="text-rose-500">*</span></label>
+                      <select
+                        id="emp-role"
+                        value={formData.role}
+                        onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                        className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      >
+                        <option value="Employee">User (พนักงาน)</option>
+                        <option value="SuperUser">SuperUser (หัวหน้า/รอง)</option>
+                        <option value="Admin">Admin / Manager (บุคคล/ผู้จัดการ)</option>
+                        <option value="SuperAdmin">SuperAdmin</option>
+                      </select>
+                    </div>
+                  </div>
 
-              <div>
-                <label className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">รูปโปรไฟล์ (Avatar)</label>
-                <div className="flex items-center gap-4">
-                  <div className="shrink-0 w-16 h-16 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border-2 border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center">
-                    {formData.avatar_url ? (
-                      <img src={formData.avatar_url} alt="preview" className="w-full h-full object-cover" />
-                    ) : (
-                      <User className="w-6 h-6 text-slate-400" />
+                  <div>
+                    <label htmlFor="emp-fullname" className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">ชื่อ-นามสกุล <span className="text-rose-500">*</span></label>
+                    <input
+                      id="emp-fullname"
+                      type="text"
+                      required
+                      value={formData.fullname}
+                      onChange={(e) => setFormData({ ...formData, fullname: e.target.value })}
+                      className="w-full px-4 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                      placeholder="เช่น สมชาย ใจดี"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">รูปโปรไฟล์ (Avatar)</label>
+                    <div className="flex items-center gap-4">
+                      <div className="shrink-0 w-16 h-16 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border-2 border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center">
+                        {formData.avatar_url ? (
+                          <img src={formData.avatar_url} alt="ตัวอย่างรูปโปรไฟล์" className="w-full h-full object-cover" />
+                        ) : (
+                          <User className="w-6 h-6 text-slate-400" aria-hidden="true" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <label className="cursor-pointer group flex flex-col items-center justify-center w-full px-4 py-3 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 border-dashed rounded-xl hover:border-blue-500 dark:hover:border-blue-500 transition-colors">
+                          <div className="flex items-center gap-2 text-slate-500 group-hover:text-blue-500 transition-colors">
+                            <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span className="text-sm font-medium truncate">เลือกรูปภาพจากเครื่อง</span>
+                          </div>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={handleFileChange}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                    <div>
+                      <label htmlFor="emp-email" className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">อีเมล / Username <span className="text-rose-500">*</span></label>
+                      <input
+                        id="emp-email"
+                        type="text"
+                        required
+                        value={formData.email}
+                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                        className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm placeholder:text-xs focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                        placeholder="email@smetaltech.co.th"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="emp-password" className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">
+                        รหัสผ่าน (Password) {!editingUser && <span className="text-rose-500">*</span>}
+                      </label>
+                      <input
+                        id="emp-password"
+                        type="password"
+                        required={!editingUser}
+                        minLength={6}
+                        value={formData.password}
+                        onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                        className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm placeholder:text-[11px] sm:placeholder:text-xs focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                        placeholder={editingUser ? "เว้นว่างไว้หากไม่เปลี่ยนรหัส" : "กำหนดรหัสผ่านอย่างน้อย 6 หลัก"}
+                        title="รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                    <div>
+                      <label htmlFor="emp-agency" className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">ฝ่าย (Agency)</label>
+                      <select
+                        id="emp-agency"
+                        value={formData.agency}
+                        onChange={(e) => setFormData({ ...formData, agency: e.target.value })}
+                        className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                      >
+                        <option value="">-- เลือกฝ่าย --</option>
+                        {agencies?.map(a => (
+                          <option key={a.id} value={a.id}>{a.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="emp-department" className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">แผนก (Department)</label>
+                      <select
+                        id="emp-department"
+                        value={formData.department}
+                        onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                        className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                      >
+                        <option value="">-- เลือกแผนก --</option>
+                        {departments?.map(d => (
+                          <option key={d.id} value={d.id}>{d.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor="emp-line-id" className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">
+                      LINE User ID (แจ้งเตือน 1:1) <span className="font-normal text-[10px] normal-case">(ทางเลือก)</span>
+                    </label>
+                    <input
+                      id="emp-line-id"
+                      type="text"
+                      value={formData.line_user_id}
+                      onChange={(e) => setFormData({ ...formData, line_user_id: e.target.value })}
+                      className="w-full px-4 py-2.5 bg-white dark:bg-slate-950 text-blue-600 dark:text-blue-400 font-mono border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                      placeholder="เช่น U1a2b3c4d5e6f..."
+                    />
+                    <p className="text-[11px] text-[var(--text-muted)] mt-1">ใช้สำหรับส่งข้อความแจ้งเตือนสถานะการลาตรงเข้า LINE ส่วนตัว</p>
+                  </div>
+                </div>
+
+                {/* Section 2: กำหนดโควต้าวันลา */}
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <CalendarCheck2 className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-sm font-bold text-[var(--text-main)]">กำหนดโควต้าวันลา (ปี {currentYear})</h4>
+                          <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">
+                            {quotaDrafts.length} ประเภท
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          เพิ่ม แก้ไข หรือลบสิทธิ์วันลาของพนักงานคนนี้ได้ทันทีในหน้านี้
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleFillStandardQuotas}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-bold rounded-xl bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors shrink-0 shadow-xs"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>เติมโควต้ามาตรฐาน</span>
+                    </button>
+                  </div>
+
+                  {/* แถบเพิ่มโควต้าวันลาใหม่ (คล้ายหน้าเพิ่มโควต้า) */}
+                  <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 p-3.5 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                      <div className="sm:col-span-5">
+                        <label htmlFor="add-quota-type" className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">
+                          ประเภทการลา
+                        </label>
+                        <select
+                          id="add-quota-type"
+                          value={newQuotaForm.leave_type}
+                          onChange={(e) => handleNewQuotaTypeChange(e.target.value)}
+                          className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                        >
+                          {quotaLeaveTypeOptions.map(opt => (
+                            <option key={opt.id} value={opt.name}>{opt.name}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5 sm:col-span-5">
+                        <div>
+                          <label htmlFor="add-quota-max" className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">
+                            สิทธิ์ทั้งหมด (วัน)
+                          </label>
+                          <input
+                            id="add-quota-max"
+                            type="number"
+                            inputMode="decimal"
+                            step="any"
+                            min="0"
+                            max="365"
+                            value={newQuotaForm.max_days}
+                            onChange={(e) => setNewQuotaForm(prev => ({ ...prev, max_days: e.target.value === '' ? '' : Number(e.target.value) }))}
+                            className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="add-quota-used" className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">
+                            ใช้ไปแล้ว (วัน)
+                          </label>
+                          <input
+                            id="add-quota-used"
+                            type="number"
+                            inputMode="decimal"
+                            step="any"
+                            min="0"
+                            max="365"
+                            value={newQuotaForm.used_days}
+                            onChange={(e) => setNewQuotaForm(prev => ({ ...prev, used_days: e.target.value === '' ? '' : Number(e.target.value) }))}
+                            className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <button
+                          type="button"
+                          onClick={handleAddOrUpdateQuotaDraft}
+                          className="w-full min-h-[42px] px-3 py-2 bg-blue-600 hover:bg-blue-700 dark:bg-blue-500/20 dark:hover:bg-blue-500/30 dark:text-blue-300 dark:border dark:border-blue-500/40 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors active:scale-95"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>เพิ่มสิทธิ์</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {isSickLeaveType(newQuotaForm.leave_type) && (
+                      <div className="flex items-start gap-1.5 text-[11px] text-rose-600 dark:text-rose-400 bg-rose-50/70 dark:bg-rose-500/10 px-3 py-2 rounded-xl border border-rose-200/70 dark:border-rose-500/20">
+                        <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>โควต้า "ลาป่วย" ใช้ร่วมกันทั้ง <strong>ลาป่วยมีใบรับรองแพทย์</strong> และ <strong>ลาป่วยไม่มีใบรับรองแพทย์</strong> (มาตรฐาน 30 วัน)</span>
+                      </div>
+                    )}
+
+                    {isAnnualLeaveType(newQuotaForm.leave_type) && (
+                      <div className="rounded-xl bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/25 p-3 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                        <div className="flex-1 min-w-0">
+                          <label htmlFor="add-quota-effective-date" className="block text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                            วันที่เริ่มมีสิทธิ์ลาพักร้อน <span className="font-normal opacity-80">(ไม่ระบุ = ใช้สิทธิ์ได้ทันที)</span>
+                          </label>
+                          <p className="text-[10px] text-amber-700/80 dark:text-amber-300/75 mt-0.5">
+                            พนักงานจะลาพักร้อนได้เฉพาะวันที่ลาตั้งแต่วันที่กำหนดเป็นต้นไป
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <input
+                            id="add-quota-effective-date"
+                            type="date"
+                            value={newQuotaForm.effective_date || ''}
+                            onChange={(e) => setNewQuotaForm(prev => ({ ...prev, effective_date: e.target.value }))}
+                            className="px-3 py-2 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-amber-300 dark:border-amber-500/40 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none"
+                          />
+                          {newQuotaForm.effective_date && (
+                            <button
+                              type="button"
+                              onClick={() => setNewQuotaForm(prev => ({ ...prev, effective_date: '' }))}
+                              className="px-2.5 py-2 text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 rounded-xl transition-colors"
+                            >
+                              ล้าง
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     )}
                   </div>
-                  <div className="flex-1">
-                    <label className="cursor-pointer group flex flex-col items-center justify-center w-full px-4 py-3 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 border-dashed rounded-xl hover:border-blue-500 dark:hover:border-blue-500 transition-colors">
-                      <div className="flex items-center gap-2 text-slate-500 group-hover:text-blue-500 transition-colors">
-                        <Upload className="w-4 h-4" />
-                        <span className="text-sm font-medium">เลือกรูปภาพจากเครื่อง</span>
-                      </div>
-                      <input 
-                        type="file" 
-                        accept="image/*"
-                        className="hidden" 
-                        onChange={handleFileChange}
-                      />
-                    </label>
-                  </div>
-                </div>
-              </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">อีเมล / Username <span className="text-rose-500">*</span></label>
-                  <input 
-                    type="text" 
-                    required
-                    value={formData.email} 
-                    onChange={(e) => setFormData({...formData, email: e.target.value})}
-                    className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm placeholder:text-xs focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none" 
-                    placeholder="email@smetaltech.co.th"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">
-                    รหัสผ่าน (Password) {!editingUser && <span className="text-rose-500">*</span>}
-                  </label>
-                  <input 
-                    type="password" 
-                    required={!editingUser}
-                    minLength={6}
-                    value={formData.password} 
-                    onChange={(e) => setFormData({...formData, password: e.target.value})}
-                    className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm placeholder:text-[11px] sm:placeholder:text-xs focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none" 
-                    placeholder={editingUser ? "เว้นว่างไว้หากไม่เปลี่ยนรหัส" : "กำหนดรหัสผ่านอย่างน้อย 6 หลัก"}
-                    title="รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร"
-                  />
-                </div>
-              </div>
+                  {/* รายการโควต้าที่กำหนดไว้ (แก้ไขตัวเลขได้ทันที) */}
+                  {quotaDrafts.length > 0 ? (
+                    <div className="space-y-2.5">
+                      {quotaDrafts.map((item) => {
+                        const meta = getLeaveTypeMeta(item.leave_type);
+                        const Icon = meta.icon;
+                        const maxNum = item.max_days === '' ? 0 : Number(item.max_days);
+                        const usedNum = item.used_days === '' ? 0 : Number(item.used_days);
+                        const remainNum = Math.max(0, Number((maxNum - usedNum).toFixed(2)));
+                        const isSick = isSickLeaveType(item.leave_type);
+                        const isAnnual = isAnnualLeaveType(item.leave_type);
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">ฝ่าย (Agency)</label>
-                  <select 
-                    value={formData.agency} 
-                    onChange={(e) => setFormData({...formData, agency: e.target.value})}
-                    className="w-full px-4 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
-                  >
-                    <option value="">-- เลือกฝ่าย --</option>
-                    {agencies?.map(a => (
-                      <option key={a.id} value={a.id}>{a.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">แผนก (Department)</label>
-                  <select 
-                    value={formData.department} 
-                    onChange={(e) => setFormData({...formData, department: e.target.value})}
-                    className="w-full px-4 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
-                  >
-                    <option value="">-- เลือกแผนก --</option>
-                    {departments?.map(d => (
-                      <option key={d.id} value={d.id}>{d.name}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+                        return (
+                          <div
+                            key={item.leave_type}
+                            className="bg-white dark:bg-slate-900 rounded-2xl p-3 sm:p-3.5 border border-slate-200/90 dark:border-slate-700/80 shadow-xs space-y-3"
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                              {/* ชื่อประเภทการลา + คงเหลือ */}
+                              <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:flex-1 min-w-0">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${meta.iconBg}`}>
+                                    <Icon className={`w-4 h-4 ${meta.iconColor}`} aria-hidden="true" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-sm text-[var(--text-main)] truncate">{item.leave_type}</div>
+                                    {isSick ? (
+                                      <div className="text-[10px] text-rose-500 dark:text-rose-400 truncate">รวมมี/ไม่มีใบรับรองแพทย์</div>
+                                    ) : isAnnual && item.effective_date ? (
+                                      <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold truncate">
+                                        เริ่มมีสิทธิ์ตั้งแต่ {formatDateDMY(item.effective_date)}
+                                      </div>
+                                    ) : (
+                                      <div className="text-[10px] text-[var(--text-muted)]">ปี {item.year || currentYear}</div>
+                                    )}
+                                  </div>
+                                </div>
 
-              <div>
-                <label className="block text-xs font-bold text-[var(--text-muted)] mb-1.5 uppercase">LINE User ID (แจ้งเตือน 1:1) <span className="font-normal text-[10px] normal-case">(ทางเลือก)</span></label>
-                <input 
-                  type="text" 
-                  value={formData.line_user_id} 
-                  onChange={(e) => setFormData({...formData, line_user_id: e.target.value})}
-                  className="w-full px-4 py-2.5 bg-white dark:bg-slate-950 text-blue-600 dark:text-blue-400 font-mono border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none" 
-                  placeholder="เช่น U1a2b3c4d5e6f..."
-                />
-                <p className="text-[10px] text-[var(--text-muted)] mt-1">ใช้สำหรับส่งข้อความแจ้งเตือนสถานะการลาตรงเข้า LINE ส่วนตัว</p>
-              </div>
+                                {/* Badge คงเหลือ (มือถือแสดงตรงหัวแถว) */}
+                                <span className={`sm:hidden px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                                  remainNum > 0
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400'
+                                    : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400'
+                                }`}>
+                                  เหลือ {remainNum} วัน
+                                </span>
+                              </div>
 
-              <div className="pt-4 flex gap-3 shrink-0">
-                <button 
-                  type="button" 
-                  disabled={isSubmitting}
-                  onClick={handleCloseModal} 
-                  className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors"
-                >
-                  ยกเลิก
-                </button>
-                <button 
-                  type="submit" 
-                  disabled={isSubmitting}
-                  className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 dark:bg-blue-500/20 dark:hover:bg-blue-500/30 dark:text-blue-300 dark:border dark:border-blue-500/40 text-white font-bold rounded-2xl flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all disabled:opacity-50"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      กำลังบันทึก...
-                    </>
+                              {/* ช่องแก้ไขสิทธิ์ & ใช้ไปแล้ว + ปุ่มลบ */}
+                              <div className="flex items-end sm:items-center gap-2 sm:gap-2.5 shrink-0">
+                                <div className="flex-1 sm:w-24">
+                                  <label className="block text-[10px] font-bold text-[var(--text-muted)] mb-1">สิทธิ์ (วัน)</label>
+                                  <input
+                                    type="number"
+                                    inputMode="decimal"
+                                    step="any"
+                                    min="0"
+                                    max="365"
+                                    aria-label={`สิทธิ์ทั้งหมดของ ${item.leave_type}`}
+                                    value={item.max_days}
+                                    onChange={(e) => handleUpdateQuotaDraftField(item.leave_type, 'max_days', e.target.value)}
+                                    className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-bold text-center focus:ring-2 focus:ring-blue-500 outline-none"
+                                  />
+                                </div>
+
+                                <div className="flex-1 sm:w-24">
+                                  <label className="block text-[10px] font-bold text-[var(--text-muted)] mb-1">ใช้ไป (วัน)</label>
+                                  <input
+                                    type="number"
+                                    inputMode="decimal"
+                                    step="any"
+                                    min="0"
+                                    max="365"
+                                    aria-label={`ใช้ไปแล้วของ ${item.leave_type}`}
+                                    value={item.used_days}
+                                    onChange={(e) => handleUpdateQuotaDraftField(item.leave_type, 'used_days', e.target.value)}
+                                    className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm font-bold text-center focus:ring-2 focus:ring-blue-500 outline-none"
+                                  />
+                                </div>
+
+                                {/* Badge คงเหลือ (Desktop) */}
+                                <div className="hidden sm:flex flex-col items-end min-w-[72px] pt-4">
+                                  <span className={`px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                                    remainNum > 0
+                                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400'
+                                      : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400'
+                                  }`}>
+                                    เหลือ {remainNum}
+                                  </span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveQuotaDraft(item.leave_type)}
+                                  aria-label={`ลบโควต้า ${item.leave_type}`}
+                                  title={`ลบโควต้า ${item.leave_type}`}
+                                  className="mt-4 sm:mt-4 p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center text-rose-600 bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 rounded-xl transition-colors shrink-0"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* ช่องกำหนดวันที่เริ่มมีสิทธิ์ลาพักร้อน */}
+                            {isAnnual && (
+                              <div className="pt-2.5 border-t border-amber-100 dark:border-amber-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-amber-50/60 dark:bg-amber-500/5 -mx-3 sm:-mx-3.5 -mb-3 sm:-mb-3.5 px-3 sm:px-3.5 py-2.5 rounded-b-2xl">
+                                <div className="min-w-0">
+                                  <label
+                                    htmlFor={`quota-effective-${item.leave_type}`}
+                                    className="block text-[11px] font-bold text-amber-800 dark:text-amber-300"
+                                  >
+                                    วันที่เริ่มมีสิทธิ์ลาพักร้อน
+                                  </label>
+                                  <p className="text-[10px] text-amber-700/80 dark:text-amber-300/75">
+                                    {item.effective_date
+                                      ? `ใช้สิทธิ์ลาพักร้อนได้ตั้งแต่วันที่ ${formatDateDMY(item.effective_date)} เป็นต้นไป`
+                                      : 'เว้นว่างไว้หากต้องการให้ใช้สิทธิ์ได้ทันที'}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <input
+                                    id={`quota-effective-${item.leave_type}`}
+                                    type="date"
+                                    aria-label="วันที่เริ่มมีสิทธิ์ลาพักร้อน"
+                                    value={item.effective_date || ''}
+                                    onChange={(e) => handleUpdateQuotaDraftField(item.leave_type, 'effective_date', e.target.value)}
+                                    className="w-full sm:w-auto min-h-[38px] px-3 py-1.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-amber-300 dark:border-amber-500/40 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none"
+                                  />
+                                  {item.effective_date && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateQuotaDraftField(item.leave_type, 'effective_date', '')}
+                                      className="px-2.5 py-1.5 min-h-[38px] text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-white/80 dark:bg-slate-900 border border-amber-200 dark:border-amber-500/30 hover:bg-amber-100 dark:hover:bg-amber-500/20 rounded-xl transition-colors shrink-0"
+                                    >
+                                      ล้างวันที่
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   ) : (
-                    <>
-                      <Save className="w-4 h-4" />
-                      บันทึกข้อมูล
-                    </>
+                    <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 p-5 text-center space-y-2">
+                      <p className="text-xs font-semibold text-[var(--text-muted)]">ยังไม่ได้กำหนดโควต้าวันลาสำหรับพนักงานคนนี้</p>
+                      <p className="text-[11px] text-[var(--text-muted)]">เลือกประเภทการลาด้านบนแล้วกด "+ เพิ่มสิทธิ์" หรือกด "เติมโควต้ามาตรฐาน"</p>
+                    </div>
                   )}
-                </button>
-              </div>
-            </form>
+                </div>
+              </form>
+            </div>
+
+            {/* Fixed Footer */}
+            <div className="px-4 py-3.5 sm:px-6 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex gap-3 shrink-0">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleCloseModal}
+                className="flex-1 min-h-[44px] py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors text-sm"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                form="user-management-form"
+                disabled={isSubmitting}
+                className="flex-1 min-h-[44px] py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-500/20 dark:hover:bg-blue-500/30 dark:text-blue-300 dark:border dark:border-blue-500/40 text-white font-bold rounded-2xl flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all disabled:opacity-50 text-sm"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>กำลังบันทึก...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-4 h-4" />
+                    <span>บันทึกข้อมูล</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {viewingUser && (

@@ -152,3 +152,68 @@ test('storage cleanup fails loudly when RLS silently blocks deletion', async () 
     /สิทธิ์ RLS ยังไม่อนุญาต/
   );
 });
+
+test('storage cleanup preserves files referenced by retained Nov-Dec attachments and deletes only orphans', async () => {
+  const removedBatches = [];
+  const state = {
+    '': [
+      { name: 'LEV-0010', id: null, metadata: null },
+      { name: 'LEV-0850', id: null, metadata: null }
+    ],
+    'LEV-0010': [
+      { name: 'LEV-0010-ATT-1.jpg', id: 'f1', metadata: { size: 500 } }
+    ],
+    'LEV-0850': [
+      { name: 'LEV-0850-ATT-1.jpg', id: 'f2', metadata: { size: 600 } }
+    ]
+  };
+
+  const api = apiFor({
+    from: (table) => {
+      assert.equal(table, 'attachments');
+      return {
+        select: () => ({
+          order: () => ({
+            range: async (from) => ({
+              data: from === 0
+                ? [{ file_url: 'https://example.supabase.co/storage/v1/object/public/attachments/LEV-0850/LEV-0850-ATT-1.jpg' }]
+                : [],
+              error: null
+            })
+          })
+        })
+      };
+    },
+    storage: {
+      from: (bucket) => {
+        assert.equal(bucket, 'attachments');
+        return {
+          list: async (prefix) => ({ data: state[prefix] || [], error: null }),
+          remove: async (paths) => {
+            removedBatches.push([...paths]);
+            for (const p of paths) {
+              const idx = p.lastIndexOf('/');
+              const dir = idx === -1 ? '' : p.slice(0, idx);
+              const file = idx === -1 ? p : p.slice(idx + 1);
+              state[dir] = (state[dir] || []).filter((item) => item.name !== file);
+            }
+            if ((state['LEV-0010'] || []).length === 0) {
+              state[''] = (state[''] || []).filter((item) => item.name !== 'LEV-0010');
+            }
+            return { data: paths.map((name) => ({ name })), error: null };
+          }
+        };
+      }
+    }
+  });
+
+  const summary = await api.getAttachmentStorageSummary();
+  assert.equal(summary.total_files, 2);
+  assert.equal(summary.retained_files, 1);
+  assert.equal(summary.orphan_files, 1);
+  assert.deepEqual(plain(summary.orphan_paths), ['LEV-0010/LEV-0010-ATT-1.jpg']);
+
+  const res = await api.purgeAttachmentStorageBucket(api.STORAGE_PURGE_CONFIRMATION_TEXT);
+  assert.deepEqual(plain(res), { deleted_files: 1, remaining_files: 1, retained_files: 1 });
+  assert.deepEqual(plain(removedBatches), [['LEV-0010/LEV-0010-ATT-1.jpg']]);
+});

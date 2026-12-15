@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X, CheckCircle2, Clock, XCircle, FileText, User, Calendar, Activity, Paperclip, ExternalLink, Eye, Image as ImageIcon, ZoomIn, ZoomOut, RotateCw, RotateCcw } from 'lucide-react';
 import LeaveTypeBadge, { getLeaveTypeMeta } from './ui/LeaveTypeBadge';
 import { supabase } from '../lib/supabase';
+import { findUserPolicyForLeaveType, isSickLeaveType } from '../lib/leaveTypeUtils';
 
 export default function LeaveDetailsModal({ 
   isOpen, 
@@ -157,11 +158,12 @@ export default function LeaveDetailsModal({
   };
 
   // Calculate Policy Usage (if policies are provided)
-  const policy = (allPolicies || []).find(p => p && p.leave_type === request.leave_type && (p.user_id === request.user_id || p.user_id === targetUser?.id));
+  const policy = findUserPolicyForLeaveType(allPolicies, request.user_id || targetUser?.id, request.leave_type);
   const quota = policy ? Number(policy.max_days) || 0 : 0;
   const used = policy ? Number(policy.used_days) || 0 : 0;
   const remaining = policy ? Number(policy.remaining_days) || 0 : 0;
   const percentage = quota > 0 ? Math.round((used / quota) * 100) : 0;
+  const isSickRequest = isSickLeaveType(request.leave_type);
 
   const meta = getLeaveTypeMeta(request.leave_type);
   const Icon = meta.icon;
@@ -261,7 +263,12 @@ export default function LeaveDetailsModal({
               {policy ? (
                 <>
                   <div className="flex justify-between items-end mb-3">
-                    <div className="text-sm md:text-base font-bold text-[var(--text-main)]">โควตาวันลาคงเหลือ</div>
+                    <div>
+                      <div className="text-sm md:text-base font-bold text-[var(--text-main)]">โควตาวันลาคงเหลือ</div>
+                      {isSickRequest && (
+                        <div className="text-[11px] text-[var(--text-muted)]">โควต้าลาป่วยรวม (มี/ไม่มีใบรับรองแพทย์)</div>
+                      )}
+                    </div>
                     <div className={`text-3xl md:text-4xl font-black ${meta.iconColor}`}>{remaining} <span className="text-sm md:text-base font-bold text-[var(--text-main)]">วัน</span></div>
                   </div>
                   <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-3 md:h-4 mb-3 overflow-hidden shadow-inner">

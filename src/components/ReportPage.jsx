@@ -5,6 +5,7 @@ import LeaveTypeBadge from './ui/LeaveTypeBadge';
 import LeaveDetailsModal from './LeaveDetailsModal';
 import { useModal } from '../contexts/ModalContext';
 import { reportScope, visibleSelection, toggleReportSelection } from '../lib/reportSelection';
+import { buildReportDetailRows, buildReportSummaryRows, computeExcelColWidths } from '../lib/reportExport';
 
 export default function ReportPage({ requests, users, agencies, departments, leaveTypes = [], userPolicies = [], currentUser, onDeleteRequests }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -112,38 +113,15 @@ export default function ReportPage({ requests, users, agencies, departments, lea
   const displayedRequests = filteredRequests.slice(startIndex, startIndex + itemsPerPage);
 
   const handleExport = () => {
-    const formatExcelDate = (d) => {
-      if (!d) return '';
-      const parts = d.split('-');
-      if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
-      return d;
-    };
-
-    const exportData = filteredRequests.map((r, index) => {
-      const reqUser = users.find(u => u.id === r.user_id);
-      
-      let periodText = 'ทั้งวัน';
-      if (r.leave_period === 'Morning') periodText = 'เช้า';
-      else if (r.leave_period === 'Afternoon') periodText = 'บ่าย';
-
-      let statusText = 'รออนุมัติ';
-      if (r.status.toLowerCase() === 'approved') statusText = 'อนุมัติ';
-      else if (r.status.toLowerCase() === 'rejected') statusText = 'ไม่อนุมัติ';
-
-      return {
-        'ลำดับ': index + 1,
-        'รหัสคำขอ': r.id,
-        'พนักงาน': reqUser?.fullname || r.user_id,
-        'รหัสพนักงาน': reqUser?.employee_id || '',
-        'ประเภท': r.leave_type,
-        'วันที่เริ่ม': formatExcelDate(r.date_start),
-        'วันที่สิ้นสุด': formatExcelDate(r.date_end),
-        'จำนวน(วัน)': r.leave_duration,
-        'ช่วง': periodText,
-        'เหตุผล': r.description || '',
-        'สถานะ': statusText
-      };
-    });
+    const exportData = buildReportDetailRows(filteredRequests, users);
+    const summaryData = buildReportSummaryRows(
+      filteredRequests,
+      users,
+      agencies,
+      departments,
+      leaveTypes,
+      userPolicies
+    );
 
     let fileName = 'รายงานการลา';
     if (startDate && endDate) {
@@ -159,8 +137,16 @@ export default function ReportPage({ requests, users, agencies, departments, lea
     fileName += '.xlsx';
 
     const worksheet = XLSX.utils.json_to_sheet(exportData);
+    worksheet['!cols'] = computeExcelColWidths(exportData);
+
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'รายงานการลา');
+
+    if (summaryData.length > 0) {
+      const summarySheet = XLSX.utils.json_to_sheet(summaryData);
+      summarySheet['!cols'] = computeExcelColWidths(summaryData);
+      XLSX.utils.book_append_sheet(workbook, summarySheet, 'สรุปวันลาแยกประเภท');
+    }
     
     XLSX.writeFile(workbook, fileName);
   };

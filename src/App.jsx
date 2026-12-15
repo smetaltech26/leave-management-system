@@ -15,6 +15,7 @@ import * as api from './services/supabaseApi';
 import { supabase } from './lib/supabase';
 import { useModal } from './contexts/ModalContext';
 import { applyDeletedRequests, applyReturnedPolicies } from './lib/reportSelection';
+import { getPolicyLeaveType, isSamePolicyLeaveType, getRequestCalendarYear } from './lib/leaveTypeUtils';
 
 export default function App() {
   const [users, setUsers] = useState([]);
@@ -219,12 +220,18 @@ export default function App() {
       const createdReq = await api.createLeaveRequest(newReq, newReq.approvers, newReq.attachments);
       setRequests(prev => [createdReq, ...prev]);
 
-      await api.updateUserPolicyUsedDays(newReq.user_id, newReq.leave_type, Number(newReq.leave_duration));
+      const policyType = getPolicyLeaveType(newReq.leave_type);
+      const quotaYear = getRequestCalendarYear(newReq);
+      await api.updateUserPolicyUsedDays(newReq.user_id, policyType, Number(newReq.leave_duration), quotaYear);
       
       setUserPolicies(prevPolicies => {
         return prevPolicies.map(pol => {
-          if (pol.user_id === newReq.user_id && pol.leave_type === newReq.leave_type) {
-            const newUsed = Number(pol.used_days) + Number(newReq.leave_duration);
+          if (
+            pol.user_id === newReq.user_id &&
+            isSamePolicyLeaveType(pol.leave_type, policyType) &&
+            (!pol.year || Number(pol.year) === quotaYear)
+          ) {
+            const newUsed = Math.max(0, Number(pol.used_days) + Number(newReq.leave_duration));
             return {
               ...pol,
               used_days: newUsed,
@@ -250,19 +257,44 @@ export default function App() {
         const oldReq = prev.find(r => r.id === updatedReq.id);
         if (!oldReq) return prev;
         
-        const diff = Number(updatedReq.leave_duration) - Number(oldReq.leave_duration);
-        
-        if (diff !== 0 && oldReq.leave_type === updatedReq.leave_type) {
-          // Fire and forget updating policy via API
-          api.updateUserPolicyUsedDays(updatedReq.user_id, updatedReq.leave_type, diff).catch(console.error);
+        if (!oldReq.exclude_from_quota) {
+          const diff = Number(updatedReq.leave_duration) - Number(oldReq.leave_duration);
+          const oldPolicyType = getPolicyLeaveType(oldReq.leave_type);
+          const newPolicyType = getPolicyLeaveType(updatedReq.leave_type);
+          const quotaYear = getRequestCalendarYear(updatedReq);
           
-          setUserPolicies(prevPol => prevPol.map(pol => {
-            if (pol.user_id === updatedReq.user_id && pol.leave_type === updatedReq.leave_type) {
-              const newUsed = Number(pol.used_days) + diff;
-              return { ...pol, used_days: newUsed, remaining_days: pol.max_days - newUsed };
-            }
-            return pol;
-          }));
+          if (oldPolicyType === newPolicyType && diff !== 0) {
+            api.updateUserPolicyUsedDays(updatedReq.user_id, newPolicyType, diff, quotaYear).catch(console.error);
+            
+            setUserPolicies(prevPol => prevPol.map(pol => {
+              if (
+                pol.user_id === updatedReq.user_id &&
+                isSamePolicyLeaveType(pol.leave_type, newPolicyType) &&
+                (!pol.year || Number(pol.year) === quotaYear)
+              ) {
+                const newUsed = Math.max(0, Number(pol.used_days) + diff);
+                return { ...pol, used_days: newUsed, remaining_days: pol.max_days - newUsed };
+              }
+              return pol;
+            }));
+          } else if (oldPolicyType !== newPolicyType) {
+            api.updateUserPolicyUsedDays(updatedReq.user_id, oldPolicyType, -Number(oldReq.leave_duration), quotaYear).catch(console.error);
+            api.updateUserPolicyUsedDays(updatedReq.user_id, newPolicyType, Number(updatedReq.leave_duration), quotaYear).catch(console.error);
+            
+            setUserPolicies(prevPol => prevPol.map(pol => {
+              if (pol.user_id === updatedReq.user_id && (!pol.year || Number(pol.year) === quotaYear)) {
+                if (isSamePolicyLeaveType(pol.leave_type, oldPolicyType)) {
+                  const newUsed = Math.max(0, Number(pol.used_days) - Number(oldReq.leave_duration));
+                  return { ...pol, used_days: newUsed, remaining_days: pol.max_days - newUsed };
+                }
+                if (isSamePolicyLeaveType(pol.leave_type, newPolicyType)) {
+                  const newUsed = Math.max(0, Number(pol.used_days) + Number(updatedReq.leave_duration));
+                  return { ...pol, used_days: newUsed, remaining_days: pol.max_days - newUsed };
+                }
+              }
+              return pol;
+            }));
+          }
         }
         
         return prev.map(r => r.id === updatedReq.id ? updatedReq : r);
@@ -280,12 +312,18 @@ export default function App() {
       const reqToDelete = requests.find(r => r.id === reqId);
       await api.deleteLeaveRequest(reqId);
       
-      if (reqToDelete) {
-        await api.updateUserPolicyUsedDays(reqToDelete.user_id, reqToDelete.leave_type, -Number(reqToDelete.leave_duration));
+      if (reqToDelete && !reqToDelete.exclude_from_quota) {
+        const policyType = getPolicyLeaveType(reqToDelete.leave_type);
+        const quotaYear = getRequestCalendarYear(reqToDelete);
+        await api.updateUserPolicyUsedDays(reqToDelete.user_id, policyType, -Number(reqToDelete.leave_duration), quotaYear);
         
         setUserPolicies(prevPol => prevPol.map(pol => {
-          if (pol.user_id === reqToDelete.user_id && pol.leave_type === reqToDelete.leave_type) {
-            const newUsed = Number(pol.used_days) - Number(reqToDelete.leave_duration);
+          if (
+            pol.user_id === reqToDelete.user_id &&
+            isSamePolicyLeaveType(pol.leave_type, policyType) &&
+            (!pol.year || Number(pol.year) === quotaYear)
+          ) {
+            const newUsed = Math.max(0, Number(pol.used_days) - Number(reqToDelete.leave_duration));
             return { ...pol, used_days: newUsed, remaining_days: pol.max_days - newUsed };
           }
           return pol;
@@ -313,7 +351,7 @@ export default function App() {
     return result;
   };
 
-  // SuperAdmin annual reset: clears leave_requests (and cascaded approval_steps/attachments) without touching master data or quotas.
+  // SuperAdmin annual reset: retains Nov-Dec history (excluded from quota), resets new-year quotas to 0 starting Jan 1, and restarts IDs at LEV-0001.
   const handleResetLeaveRequests = async (confirmationText) => {
     if (currentUserRef.current?.role !== 'SuperAdmin' || currentUserRef.current.id !== currentUser?.id) {
       throw new Error('เฉพาะ SuperAdmin เท่านั้นที่สามารถรีเซ็ตข้อมูลคำขอลาขึ้นปีใหม่ได้');
@@ -321,15 +359,18 @@ export default function App() {
     const actorId = currentUserRef.current.id;
     const result = await api.resetLeaveRequestsForNewYear(confirmationText);
     if (currentUserRef.current?.id === actorId) {
-      setRequests([]);
       setEditingRequest(null);
       try {
-        const refreshed = await api.fetchAllRequests();
+        const [refreshedRequests, refreshedPolicies] = await Promise.all([
+          api.fetchAllRequests(),
+          api.fetchAllUserPolicies()
+        ]);
         if (currentUserRef.current?.id === actorId) {
-          setRequests(refreshed);
+          setRequests(refreshedRequests);
+          setUserPolicies(refreshedPolicies);
         }
       } catch (refreshErr) {
-        console.warn('Could not refresh requests after annual reset:', refreshErr);
+        console.warn('Could not refresh requests/policies after annual reset:', refreshErr);
       }
     }
     return result;
@@ -374,11 +415,17 @@ export default function App() {
   const handleRejectStep = async (requestId, stepNumber, comment) => {
     try {
       const targetReq = requests.find(r => r.id === requestId);
-      if (targetReq && (targetReq.status === 'Pending' || targetReq.status === 'Approved')) {
-        await api.updateUserPolicyUsedDays(targetReq.user_id, targetReq.leave_type, -Number(targetReq.leave_duration));
+      if (targetReq && !targetReq.exclude_from_quota && (targetReq.status === 'Pending' || targetReq.status === 'Approved')) {
+        const policyType = getPolicyLeaveType(targetReq.leave_type);
+        const quotaYear = getRequestCalendarYear(targetReq);
+        await api.updateUserPolicyUsedDays(targetReq.user_id, policyType, -Number(targetReq.leave_duration), quotaYear);
         setUserPolicies(prevPol => prevPol.map(pol => {
-          if (pol.user_id === targetReq.user_id && pol.leave_type === targetReq.leave_type) {
-            const newUsed = Number(pol.used_days) - Number(targetReq.leave_duration);
+          if (
+            pol.user_id === targetReq.user_id &&
+            isSamePolicyLeaveType(pol.leave_type, policyType) &&
+            (!pol.year || Number(pol.year) === quotaYear)
+          ) {
+            const newUsed = Math.max(0, Number(pol.used_days) - Number(targetReq.leave_duration));
             return { ...pol, used_days: newUsed, remaining_days: pol.max_days - newUsed };
           }
           return pol;
@@ -443,30 +490,37 @@ export default function App() {
           leave_type: updates.leave_type
         });
 
-        // ถ้าเป็นการอัปเดตจำนวนวันลา และคำขอนั้น Approved หรือ Pending อยู่ ต้องอัปเดตโควตาด้วย
-        if ((oldReq.status === 'Approved' || oldReq.status === 'Pending') && diffDuration !== 0) {
-          if (oldReq.leave_type !== updates.leave_type) {
-             await api.updateUserPolicyUsedDays(oldReq.user_id, oldReq.leave_type, -Number(oldReq.leave_duration));
-             await api.updateUserPolicyUsedDays(oldReq.user_id, updates.leave_type, Number(updates.leave_duration));
+        // ถ้าเป็นการอัปเดตจำนวนวันลา หรือเปลี่ยนประเภทการลาข้ามกลุ่มโควตา และคำขอนั้น Approved หรือ Pending อยู่ ต้องอัปเดตโควตาด้วย
+        const oldPolicyType = getPolicyLeaveType(oldReq.leave_type);
+        const newPolicyType = getPolicyLeaveType(updates.leave_type);
+        const quotaYear = getRequestCalendarYear(oldReq);
+        if (!oldReq.exclude_from_quota && (oldReq.status === 'Approved' || oldReq.status === 'Pending') && (oldPolicyType !== newPolicyType || diffDuration !== 0)) {
+          if (oldPolicyType !== newPolicyType) {
+             await api.updateUserPolicyUsedDays(oldReq.user_id, oldPolicyType, -Number(oldReq.leave_duration), quotaYear);
+             await api.updateUserPolicyUsedDays(oldReq.user_id, newPolicyType, Number(updates.leave_duration), quotaYear);
              
              setUserPolicies(prevPol => prevPol.map(pol => {
-                if (pol.user_id === oldReq.user_id) {
-                  if (pol.leave_type === oldReq.leave_type) {
-                    const newUsed = Number(pol.used_days) - Number(oldReq.leave_duration);
+                if (pol.user_id === oldReq.user_id && (!pol.year || Number(pol.year) === quotaYear)) {
+                  if (isSamePolicyLeaveType(pol.leave_type, oldPolicyType)) {
+                    const newUsed = Math.max(0, Number(pol.used_days) - Number(oldReq.leave_duration));
                     return { ...pol, used_days: newUsed, remaining_days: pol.max_days - newUsed };
                   }
-                  if (pol.leave_type === updates.leave_type) {
-                    const newUsed = Number(pol.used_days) + Number(updates.leave_duration);
+                  if (isSamePolicyLeaveType(pol.leave_type, newPolicyType)) {
+                    const newUsed = Math.max(0, Number(pol.used_days) + Number(updates.leave_duration));
                     return { ...pol, used_days: newUsed, remaining_days: pol.max_days - newUsed };
                   }
                 }
                 return pol;
              }));
           } else if (diffDuration !== 0) {
-             await api.updateUserPolicyUsedDays(oldReq.user_id, oldReq.leave_type, diffDuration);
+             await api.updateUserPolicyUsedDays(oldReq.user_id, oldPolicyType, diffDuration, quotaYear);
              setUserPolicies(prevPol => prevPol.map(pol => {
-                if (pol.user_id === oldReq.user_id && pol.leave_type === oldReq.leave_type) {
-                  const newUsed = Number(pol.used_days) + diffDuration;
+                if (
+                  pol.user_id === oldReq.user_id &&
+                  isSamePolicyLeaveType(pol.leave_type, oldPolicyType) &&
+                  (!pol.year || Number(pol.year) === quotaYear)
+                ) {
+                  const newUsed = Math.max(0, Number(pol.used_days) + diffDuration);
                   return { ...pol, used_days: newUsed, remaining_days: pol.max_days - newUsed };
                 }
                 return pol;
@@ -496,11 +550,17 @@ export default function App() {
         const cancelReason = `ยกเลิกโดย ${currentUser?.fullname || 'ผู้ดูแลระบบ'}`;
         await api.adminUpdateLeaveRequest(oldReq.id, { status: 'Rejected', reject_reason: cancelReason });
         
-        if (oldReq.status === 'Approved' || oldReq.status === 'Pending') {
-           await api.updateUserPolicyUsedDays(oldReq.user_id, oldReq.leave_type, -Number(oldReq.leave_duration));
+        if (!oldReq.exclude_from_quota && (oldReq.status === 'Approved' || oldReq.status === 'Pending')) {
+           const policyType = getPolicyLeaveType(oldReq.leave_type);
+           const quotaYear = getRequestCalendarYear(oldReq);
+           await api.updateUserPolicyUsedDays(oldReq.user_id, policyType, -Number(oldReq.leave_duration), quotaYear);
            setUserPolicies(prevPol => prevPol.map(pol => {
-              if (pol.user_id === oldReq.user_id && pol.leave_type === oldReq.leave_type) {
-                const newUsed = Number(pol.used_days) - Number(oldReq.leave_duration);
+              if (
+                pol.user_id === oldReq.user_id &&
+                isSamePolicyLeaveType(pol.leave_type, policyType) &&
+                (!pol.year || Number(pol.year) === quotaYear)
+              ) {
+                const newUsed = Math.max(0, Number(pol.used_days) - Number(oldReq.leave_duration));
                 return { ...pol, used_days: newUsed, remaining_days: pol.max_days - newUsed };
               }
               return pol;
@@ -568,6 +628,7 @@ export default function App() {
             <HomeDashboard
               currentUser={currentUser}
               userPolicies={userPolicies}
+              setUserPolicies={setUserPolicies}
               requests={requests}
               onDeleteRequest={handleDeleteRequest}
               onOpenLeaveModal={handleOpenLeaveModal}
@@ -617,6 +678,7 @@ export default function App() {
               agencies={agencies}
               departments={departments}
               userPolicies={userPolicies}
+              setUserPolicies={setUserPolicies}
               requests={requests}
               leaveTypes={leaveTypes}
             />

@@ -1,7 +1,21 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { X, Calendar, Upload, FileText, CheckCircle2, UserCheck, AlertCircle } from 'lucide-react';
 import { notifyLeaveApprover } from '../lib/lineNotify';
 import { sendEmailNotification, buildRequestApprovalEmail } from '../services/emailService';
+import {
+  getRequestLeaveTypeOptions,
+  isSamePolicyLeaveType,
+  isSickLeaveType,
+  isSickLeaveWithCert,
+  isSickLeaveWithoutCert,
+  isAttachmentRequiredForLeaveType,
+  findUserPolicyForLeaveType,
+  getRequestCalendarYear,
+  isRequestCountedInQuota,
+  checkAnnualLeaveEligibility,
+  formatDateDMY,
+  SICK_LEAVE_WITH_CERT
+} from '../lib/leaveTypeUtils';
 
 export default function LeaveFormModal({ 
   isOpen, 
@@ -20,7 +34,12 @@ export default function LeaveFormModal({
 }) {
   if (!isOpen) return null;
 
-  const [leaveType, setLeaveType] = useState(leaveTypes[0]?.name || 'ลาพักร้อน');
+  const requestLeaveTypeOptions = useMemo(
+    () => getRequestLeaveTypeOptions(leaveTypes, editingRequest?.leave_type),
+    [leaveTypes, editingRequest?.leave_type]
+  );
+
+  const [leaveType, setLeaveType] = useState(requestLeaveTypeOptions[0]?.value || SICK_LEAVE_WITH_CERT);
   const [description, setDescription] = useState('');
   const [alertMessage, setAlertMessage] = useState('');
   const [dateStart, setDateStart] = useState(new Date().toISOString().split('T')[0]);
@@ -65,7 +84,7 @@ export default function LeaveFormModal({
           setSelectedApprover2(editingRequest.approvers?.[1]?.approver_id || '');
           setSelectedApprover3(editingRequest.approvers?.[2]?.approver_id || '');
         } else {
-          setLeaveType(leaveTypes[0]?.name || 'ลาพักร้อน');
+          setLeaveType(requestLeaveTypeOptions[0]?.value || SICK_LEAVE_WITH_CERT);
           setDescription('');
           setDateStart(new Date().toISOString().split('T')[0]);
           setDateEnd(new Date().toISOString().split('T')[0]);
@@ -121,17 +140,30 @@ export default function LeaveFormModal({
   const [showApproverModal, setShowApproverModal] = useState(false);
   const [showSuccessPopup, setShowSuccessPopup] = useState(false);
 
-  // หาโควตาจาก userPolicies หรือใช้ค่าเริ่มต้น
-  const currentPolicy = userPolicies.find(p => p.user_id === currentUser?.id && p.leave_type === leaveType);
+  // หาโควตาจาก userPolicies ตามปีของวันที่เริ่มลา (โควต้าเริ่มนับใหม่ 1 ม.ค. ของทุกปี)
+  const requestCalendarYear = getRequestCalendarYear({ date_start: dateStart });
+  const currentPolicy = findUserPolicyForLeaveType(userPolicies, currentUser?.id, leaveType, requestCalendarYear);
+  const targetQuotaYear = Number(currentPolicy?.year) || requestCalendarYear;
   const defaultMaxDays = leaveType === 'ลาคลอด' ? 120 : 30;
-  const maxDays = currentPolicy ? currentPolicy.max_days : defaultMaxDays; // ดีฟอลต์ให้ 120 หรือ 30 วันถ้ายังไม่มีในระบบ
+  const maxDays = currentPolicy ? Number(currentPolicy.max_days) : defaultMaxDays; // ดีฟอลต์ให้ 120 หรือ 30 วันถ้ายังไม่มีในระบบ
 
-  // คำนวณวันลาที่ใช้ไปสดๆ จากคำขอที่มีอยู่แล้ว
+  // คำนวณวันลาที่ใช้ไปสดๆ เฉพาะคำขอในปีโควต้านั้น และไม่นับรายการ พ.ย.-ธ.ค. ที่ถูกเก็บไว้หลังรีเซ็ต
   const dynamicUsedDays = requests
-    .filter(r => r.user_id === currentUser?.id && r.leave_type === leaveType && r.status !== 'Rejected' && r.id !== (editingRequest?.id || ''))
+    .filter(r =>
+      r.user_id === currentUser?.id &&
+      isSamePolicyLeaveType(r.leave_type, leaveType) &&
+      isRequestCountedInQuota(r, targetQuotaYear) &&
+      r.id !== (editingRequest?.id || '')
+    )
     .reduce((sum, r) => sum + Number(r.leave_duration), 0);
 
   const remainingDays = Math.max(0, maxDays - dynamicUsedDays);
+  const isSelectedSickLeave = isSickLeaveType(leaveType);
+  const isSelectedSickWithCert = isSickLeaveWithCert(leaveType);
+  const isSelectedSickWithoutCert = isSickLeaveWithoutCert(leaveType);
+  const isAttachmentRequired = isAttachmentRequiredForLeaveType(leaveType);
+  const hasAttachment = Boolean(file || filePreview || isPdf);
+  const annualEligibility = checkAnnualLeaveEligibility(leaveType, dateStart, currentPolicy);
 
   // Smart Canvas Compression: บีบอัดรูปถ่ายเอกสาร/ใบรับรองแพทย์ให้อ่านง่าย คมชัด และไฟล์เบา (~200-400 KB)
   const compressImage = (file) => {
@@ -282,6 +314,12 @@ export default function LeaveFormModal({
       return;
     }
 
+    // Validate Annual Leave Eligibility Start Date
+    if (!annualEligibility.eligible) {
+      setAlertMessage(annualEligibility.message);
+      return;
+    }
+
     // Validate Quota
     if (leaveDuration > remainingDays) {
       setAlertMessage(`ไม่สามารถส่งคำขอได้: จำนวนวันลา (${leaveDuration} วัน) เกินสิทธิ์โควตาคงเหลือ (${remainingDays} วัน)`);
@@ -290,6 +328,12 @@ export default function LeaveFormModal({
 
     if (!selectedApprover1 || !selectedApprover2 || !selectedApprover3) {
       setAlertMessage('กรุณาเลือกผู้อนุมัติให้ครบทั้ง 3 ท่าน (หัวหน้างาน, ผู้จัดการ และ HR)');
+      return;
+    }
+
+    // บังคับแนบไฟล์ใบรับรองแพทย์เมื่อเลือก "ลาป่วยมีใบรับรองแพทย์"
+    if (isAttachmentRequired && !hasAttachment) {
+      setAlertMessage('ไม่สามารถส่งคำขอได้: กรุณาแนบไฟล์ใบรับรองแพทย์ (รูปภาพ หรือ PDF) ก่อนส่งคำขอลาป่วยมีใบรับรองแพทย์');
       return;
     }
 
@@ -508,31 +552,55 @@ export default function LeaveFormModal({
                 onChange={(e) => setLeaveType(e.target.value)}
                 className="w-full glass-input-clean rounded-2xl px-3.5 py-3 text-sm focus:outline-none"
               >
-                {leaveTypes.length > 0 ? (
-                  leaveTypes.map(t => (
-                    <option key={t.id} value={t.name}>{t.name}</option>
-                  ))
-                ) : (
-                  <>
-                    <option value="ลาพักร้อน">ลาพักร้อน (Annual Leave)</option>
-                    <option value="ลาป่วย">ลาป่วย (Sick Leave)</option>
-                    <option value="ลากิจได้รับค่าจ้าง">ลากิจได้รับค่าจ้าง (Personal Leave)</option>
-                    <option value="ลาคลอด">ลาคลอด (Maternity Leave)</option>
-                    <option value="ลากิจไม่ได้รับค่าจ้าง">ลากิจไม่ได้รับค่าจ้าง (Leave Without Pay)</option>
-                    <option value="ลาอื่นๆ">ลาอื่นๆ (Other)</option>
-                  </>
-                )}
+                {requestLeaveTypeOptions.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
               </select>
             </div>
 
             {/* Quota Badge */}
-            <div className="flex items-center p-3.5 rounded-2xl bg-blue-500/10 border border-blue-500/20">
+            <div className={`flex flex-col justify-center p-3.5 rounded-2xl border ${
+              !annualEligibility.eligible
+                ? 'bg-amber-500/10 border-amber-500/30'
+                : 'bg-blue-500/10 border-blue-500/20'
+            }`}>
               <div className="text-xs">
-                <span className="text-[var(--text-muted)] dark:text-[var(--text-muted)]">วันลาคงเหลือประเภทนี้: </span>
-                <span className="text-blue-700 dark:text-blue-400 font-extrabold text-sm ml-1">{remainingDays} วัน</span>
+                <span className="text-[var(--text-muted)] dark:text-[var(--text-muted)]">
+                  {isSelectedSickLeave ? 'วันลาป่วยคงเหลือ (โควต้ารวม): ' : 'วันลาคงเหลือประเภทนี้: '}
+                </span>
+                <span className={`font-extrabold text-sm ml-1 ${
+                  !annualEligibility.eligible ? 'text-amber-700 dark:text-amber-400' : 'text-blue-700 dark:text-blue-400'
+                }`}>{remainingDays} วัน</span>
               </div>
+              {isSelectedSickLeave && (
+                <div className="text-[11px] text-blue-600/80 dark:text-blue-300/80 mt-0.5">
+                  ใช้โควต้าร่วมกันทั้งมีและไม่มีใบรับรองแพทย์ (สิทธิ์รวม {maxDays} วัน)
+                </div>
+              )}
+              {annualEligibility.effectiveDate && (
+                <div className={`text-[11px] mt-0.5 font-semibold ${
+                  annualEligibility.eligible
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
+                }`}>
+                  เริ่มมีสิทธิ์ลาพักร้อนตั้งแต่ {formatDateDMY(annualEligibility.effectiveDate)}
+                </div>
+              )}
             </div>
           </div>
+
+          {/* แจ้งเตือนเมื่อเลือกวันที่ลาพักร้อนก่อนวันที่เริ่มมีสิทธิ์ */}
+          {!annualEligibility.eligible && (
+            <div role="alert" className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs leading-relaxed">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
+              <div>
+                <div className="font-bold">ยังไม่สามารถลาพักร้อนในวันที่เลือกได้</div>
+                <div className="mt-0.5">
+                  คุณจะเริ่มมีสิทธิ์ลาพักร้อนตั้งแต่วันที่ <strong>{formatDateDMY(annualEligibility.effectiveDate)}</strong> เป็นต้นไป (สามารถเลือกวันเริ่มลาล่วงหน้าตั้งแต่วันดังกล่าวได้)
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Reason */}
           <div>
@@ -646,11 +714,29 @@ export default function LeaveFormModal({
 
           {/* Attachment File */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-[var(--text-muted)] mb-1.5">แนบไฟล์หลักฐาน / ใบรับรองแพทย์ (ถ้ามี)</label>
+            <label className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-700 dark:text-[var(--text-muted)] mb-1.5">
+              <span>
+                {isSelectedSickWithoutCert
+                  ? 'แนบไฟล์หลักฐาน (ถ้ามี)'
+                  : isSelectedSickWithCert
+                    ? 'แนบไฟล์หลักฐาน / ใบรับรองแพทย์'
+                    : 'แนบไฟล์หลักฐาน / ใบรับรองแพทย์ (ถ้ามี)'}
+                {isAttachmentRequired && <span className="text-rose-500 ml-1">*</span>}
+              </span>
+              {isAttachmentRequired && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
+                  จำเป็นต้องแนบไฟล์
+                </span>
+              )}
+            </label>
             <div className="flex items-center space-x-3">
               <div className="relative inline-block overflow-hidden">
-                <div className="py-2.5 px-4 rounded-2xl bg-slate-100 dark:bg-[var(--card-bg)] hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-[var(--text-muted)] text-xs font-semibold border border-slate-200 dark:border-[var(--card-border)] flex items-center space-x-2 transition-all shadow-sm">
-                  <Upload className="w-4 h-4 text-blue-500" />
+                <div className={`py-2.5 px-4 rounded-2xl text-xs font-semibold border flex items-center space-x-2 transition-all shadow-sm ${
+                  isAttachmentRequired && !hasAttachment
+                    ? 'bg-rose-50/70 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-500/40'
+                    : 'bg-slate-100 dark:bg-[var(--card-bg)] hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-[var(--text-muted)] border-slate-200 dark:border-[var(--card-border)]'
+                }`}>
+                  <Upload className={`w-4 h-4 ${isAttachmentRequired && !hasAttachment ? 'text-rose-500' : 'text-blue-500'}`} />
                   <span>อัปโหลดรูปภาพ / เอกสาร</span>
                 </div>
                 <input
@@ -663,6 +749,11 @@ export default function LeaveFormModal({
               </div>
               {file && <span className="text-xs text-blue-600 dark:text-blue-400 font-semibold truncate max-w-xs">{file.name}</span>}
             </div>
+            {isAttachmentRequired && !hasAttachment && (
+              <p className="mt-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                กรุณาแนบไฟล์ใบรับรองแพทย์ (รูปภาพ หรือ PDF) จึงจะสามารถส่งคำขอได้
+              </p>
+            )}
 
             {/* Distinct Preview for PDF & Images */}
             {isPdf ? (
@@ -743,7 +834,7 @@ export default function LeaveFormModal({
           <button
             type="submit"
             form="leave-form"
-            disabled={isSubmitting || isCompressing}
+            disabled={isSubmitting || isCompressing || !annualEligibility.eligible}
             className="px-6 py-2.5 rounded-xl text-sm font-bold bg-emerald-500 hover:bg-emerald-600 text-white transition-colors shadow-lg shadow-emerald-500/30 dark:shadow-none dark:bg-emerald-600/80 dark:hover:bg-emerald-600 flex items-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {isSubmitting ? (

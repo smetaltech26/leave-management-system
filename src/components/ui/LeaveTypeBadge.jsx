@@ -11,7 +11,8 @@ import {
   Sparkles, 
   Heart,
   UserX,
-  AlertCircle
+  AlertCircle,
+  FileCheck2
 } from 'lucide-react';
 
 /**
@@ -40,6 +41,26 @@ export const getLeaveTypeMeta = (type = '') => {
     };
   }
   
+  if (t.includes('ลาป่วยไม่มีใบรับรองแพทย์') || (t.includes('ป่วย') && t.includes('ไม่มีใบรับรอง'))) {
+    return {
+      name: type || 'ลาป่วยไม่มีใบรับรองแพทย์',
+      icon: HeartPulse,
+      iconColor: 'text-orange-600 dark:text-orange-400',
+      iconBg: 'bg-orange-50 dark:bg-orange-500/10 border border-orange-200/70 dark:border-orange-500/30',
+      bar: 'from-orange-500 to-rose-500'
+    };
+  }
+
+  if (t.includes('ลาป่วยมีใบรับรองแพทย์') || (t.includes('ป่วย') && t.includes('มีใบรับรอง'))) {
+    return {
+      name: type || 'ลาป่วยมีใบรับรองแพทย์',
+      icon: FileCheck2,
+      iconColor: 'text-rose-600 dark:text-rose-400',
+      iconBg: 'bg-rose-50 dark:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/30',
+      bar: 'from-rose-500 to-pink-500'
+    };
+  }
+
   if (t.includes('ป่วย') || t.includes('sick') || t.includes('หมอ')) {
     return {
       name: type || 'ลาป่วย',

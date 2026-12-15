@@ -1,8 +1,17 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { ShieldAlert, Plus, Trash2, Edit2, X, Save, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useModal } from '../../contexts/ModalContext';
 import * as api from '../../services/supabaseApi';
+import {
+  getQuotaLeaveTypeOptions,
+  getDefaultMaxDays,
+  isSamePolicyLeaveType,
+  isSickLeaveType,
+  isAnnualLeaveType,
+  formatDateDMY,
+  SICK_LEAVE_POLICY_TYPE
+} from '../../lib/leaveTypeUtils';
 
 export default function PolicyManagement({ userPolicies, setUserPolicies, users, agencies = [], departments = [], leaveTypes = [] }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -58,14 +67,17 @@ export default function PolicyManagement({ userPolicies, setUserPolicies, users,
     return (a.id || '').localeCompare(b.id || '');
   });
 
+  const quotaLeaveTypeOptions = useMemo(() => getQuotaLeaveTypeOptions(leaveTypes), [leaveTypes]);
+
   const [formData, setFormData] = useState({
     id: '',
     user_id: '',
-    leave_type: 'ลาป่วย',
+    leave_type: SICK_LEAVE_POLICY_TYPE,
     max_days: 0,
     used_days: 0,
     remaining_days: 0,
-    year: new Date().getFullYear()
+    year: new Date().getFullYear(),
+    effective_date: ''
   });
 
   const handleOpenModal = (policy = null) => {
@@ -73,23 +85,26 @@ export default function PolicyManagement({ userPolicies, setUserPolicies, users,
       setEditingPolicy(policy);
       setFormData({
         ...policy,
-        year: policy.year || new Date().getFullYear()
+        year: policy.year || new Date().getFullYear(),
+        effective_date: policy.effective_date || ''
       });
     } else {
       setEditingPolicy(null);
       const defaultUserId = sortedUsers.length > 0 ? sortedUsers[0].id : '';
-      const defaultLeaveType = leaveTypes && leaveTypes.length > 0 ? leaveTypes[0].name : 'ลาพักร้อน';
+      const defaultLeaveType = quotaLeaveTypeOptions.length > 0 ? quotaLeaveTypeOptions[0].name : SICK_LEAVE_POLICY_TYPE;
+      const defaultMax = getDefaultMaxDays(defaultLeaveType);
       
-      const existing = userPolicies.find(p => p.user_id === defaultUserId && p.leave_type === defaultLeaveType && (p.year === new Date().getFullYear() || !p.year));
+      const existing = userPolicies.find(p => p.user_id === defaultUserId && isSamePolicyLeaveType(p.leave_type, defaultLeaveType) && (p.year === new Date().getFullYear() || !p.year));
       
       setFormData({
         id: existing?.id || '',
         user_id: defaultUserId,
         leave_type: defaultLeaveType,
-        max_days: existing ? existing.max_days : (defaultLeaveType === 'ลาคลอด' ? 120 : (defaultLeaveType === 'ลาพักร้อน' ? 6 : (defaultLeaveType === 'ลาป่วย' ? 30 : 6))),
+        max_days: existing ? existing.max_days : defaultMax,
         used_days: existing ? existing.used_days : 0,
-        remaining_days: existing ? existing.remaining_days : (defaultLeaveType === 'ลาคลอด' ? 120 : (defaultLeaveType === 'ลาพักร้อน' ? 6 : (defaultLeaveType === 'ลาป่วย' ? 30 : 6))),
-        year: new Date().getFullYear()
+        remaining_days: existing ? existing.remaining_days : defaultMax,
+        year: new Date().getFullYear(),
+        effective_date: existing?.effective_date || ''
       });
     }
     setIsModalOpen(true);
@@ -97,7 +112,7 @@ export default function PolicyManagement({ userPolicies, setUserPolicies, users,
 
   const handleUserOrTypeChange = (newUserId, newLeaveType) => {
     const currentYear = new Date().getFullYear();
-    const existing = userPolicies.find(p => p.user_id === newUserId && p.leave_type === newLeaveType && (p.year === currentYear || !p.year));
+    const existing = userPolicies.find(p => p.user_id === newUserId && isSamePolicyLeaveType(p.leave_type, newLeaveType) && (p.year === currentYear || !p.year));
     
     if (existing) {
       setFormData(prev => ({
@@ -107,10 +122,11 @@ export default function PolicyManagement({ userPolicies, setUserPolicies, users,
         leave_type: newLeaveType,
         max_days: existing.max_days,
         used_days: existing.used_days,
-        remaining_days: existing.remaining_days
+        remaining_days: existing.remaining_days,
+        effective_date: isAnnualLeaveType(newLeaveType) ? (existing.effective_date || '') : ''
       }));
     } else {
-      const defaultMax = newLeaveType === 'ลาคลอด' ? 120 : (newLeaveType === 'ลาพักร้อน' ? 6 : (newLeaveType === 'ลาป่วย' ? 30 : 6));
+      const defaultMax = getDefaultMaxDays(newLeaveType);
       setFormData(prev => ({
         ...prev,
         id: '',
@@ -118,7 +134,8 @@ export default function PolicyManagement({ userPolicies, setUserPolicies, users,
         leave_type: newLeaveType,
         max_days: defaultMax,
         used_days: 0,
-        remaining_days: defaultMax
+        remaining_days: defaultMax,
+        effective_date: ''
       }));
     }
   };
@@ -143,7 +160,8 @@ export default function PolicyManagement({ userPolicies, setUserPolicies, users,
         leave_type: formData.leave_type,
         max_days: Number(formData.max_days) || 0,
         used_days: Number(formData.used_days) || 0,
-        year: Number(formData.year) || currentYear
+        year: Number(formData.year) || currentYear,
+        effective_date: isAnnualLeaveType(formData.leave_type) ? (formData.effective_date || null) : null
       };
 
       let savedPolicy;
@@ -235,6 +253,11 @@ export default function PolicyManagement({ userPolicies, setUserPolicies, users,
                       <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
                         <span className="text-emerald-500 font-medium">เหลือ {policy.remaining_days}</span> / <span className="text-rose-500 font-medium">ใช้ {policy.used_days}</span> / รวม {policy.max_days}
                       </div>
+                      {isAnnualLeaveType(policy.leave_type) && policy.effective_date && (
+                        <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+                          เริ่มมีสิทธิ์: {formatDateDMY(policy.effective_date)}
+                        </div>
+                      )}
                     </div>
                     <div className="flex gap-1">
                       <button onClick={() => handleOpenModal(policy)} className="p-2 text-blue-600 bg-blue-100 dark:bg-blue-500/20 hover:bg-blue-200 dark:hover:bg-blue-500/40 rounded-lg transition-colors">
@@ -325,21 +348,15 @@ export default function PolicyManagement({ userPolicies, setUserPolicies, users,
                   onChange={(e) => handleUserOrTypeChange(formData.user_id, e.target.value)}
                   className="w-full px-4 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-slate-300 dark:border-slate-700 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 outline-none"
                 >
-                  {leaveTypes.length > 0 ? (
-                    leaveTypes.map(t => (
-                      <option key={t.id} value={t.name}>{t.name}</option>
-                    ))
-                  ) : (
-                    <>
-                      <option value="ลาป่วย">ลาป่วย</option>
-                      <option value="ลากิจได้รับค่าจ้าง">ลากิจได้รับค่าจ้าง</option>
-                      <option value="ลากิจไม่ได้รับค่าจ้าง">ลากิจไม่ได้รับค่าจ้าง</option>
-                      <option value="ลาพักร้อน">ลาพักร้อน</option>
-                      <option value="ลาคลอด">ลาคลอด</option>
-                      <option value="ลาบวช">ลาบวช</option>
-                    </>
-                  )}
+                  {quotaLeaveTypeOptions.map(t => (
+                    <option key={t.id} value={t.name}>{t.name}</option>
+                  ))}
                 </select>
+                {isSickLeaveType(formData.leave_type) && (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1.5 font-medium">
+                    โควต้าลาป่วยนี้ใช้ร่วมกันทั้ง "ลาป่วยมีใบรับรองแพทย์" และ "ลาป่วยไม่มีใบรับรองแพทย์"
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -369,6 +386,35 @@ export default function PolicyManagement({ userPolicies, setUserPolicies, users,
                   />
                 </div>
               </div>
+
+              {isAnnualLeaveType(formData.leave_type) && (
+                <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="policy-effective-date" className="block text-xs font-bold text-amber-800 dark:text-amber-300">
+                      วันที่เริ่มมีสิทธิ์ลาพักร้อน <span className="font-normal opacity-80">(ทางเลือก)</span>
+                    </label>
+                    {formData.effective_date && (
+                      <button
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, effective_date: '' }))}
+                        className="text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:underline"
+                      >
+                        ล้างวันที่
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="policy-effective-date"
+                    type="date"
+                    value={formData.effective_date || ''}
+                    onChange={(e) => setFormData(prev => ({ ...prev, effective_date: e.target.value }))}
+                    className="w-full px-4 py-2.5 bg-white dark:bg-slate-950 text-[var(--text-main)] border border-amber-300 dark:border-amber-500/40 rounded-xl text-sm focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 outline-none"
+                  />
+                  <p className="text-[11px] text-amber-700/80 dark:text-amber-300/80">
+                    เว้นว่างไว้หากต้องการให้ใช้สิทธิ์ได้ทันที — หากกำหนดวันที่ พนักงานจะลาพักร้อนได้ตั้งแต่วันที่กำหนดเป็นต้นไป
+                  </p>
+                </div>
+              )}
 
               <div className="pt-4 flex gap-3 shrink-0">
                 <button type="button" onClick={handleCloseModal} disabled={isSubmitting} className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50">

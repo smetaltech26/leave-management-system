@@ -3,13 +3,26 @@ import { Calendar, Clock, CheckCircle2, XCircle, PlusCircle, Sparkles, Send, Shi
 import LeaveDetailsModal from './LeaveDetailsModal';
 import LeaveTypeBadge, { getLeaveTypeMeta } from './ui/LeaveTypeBadge';
 import { useModal } from '../contexts/ModalContext';
+import {
+  isSamePolicyLeaveType,
+  isSickLeaveType,
+  isSickLeaveWithCert,
+  isSickLeaveWithoutCert,
+  isAnnualLeaveType,
+  formatDateDMY,
+  normalizeEffectiveDate,
+  getActivePoliciesForUser,
+  getActiveQuotaYearForUser,
+  isRequestCountedInQuota
+} from '../lib/leaveTypeUtils';
 
 export default function HomeDashboard({ currentUser, userPolicies, requests, onDeleteRequest, onOpenLeaveModal, setActiveTab, agencies, departments, users, onRefresh, leaveTypes = [] }) {
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { showConfirm } = useModal();
 
-  const myPolicies = useMemo(() => (userPolicies || []).filter(p => p.user_id === currentUser?.id), [userPolicies, currentUser?.id]);
+  const activeQuotaYear = useMemo(() => getActiveQuotaYearForUser(userPolicies, currentUser?.id), [userPolicies, currentUser?.id]);
+  const myPolicies = useMemo(() => getActivePoliciesForUser(userPolicies, currentUser?.id), [userPolicies, currentUser?.id]);
   const myRequests = useMemo(() => (requests || []).filter(r => r.user_id === currentUser?.id), [requests, currentUser?.id]);
 
   return (
@@ -43,7 +56,7 @@ export default function HomeDashboard({ currentUser, userPolicies, requests, onD
       <div>
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-base md:text-lg font-extrabold text-[var(--text-main)] dark:text-[var(--text-main)] tracking-tight">
-            📊 สิทธิ์วันลาคงเหลือประจำปี 2026
+            📊 สิทธิ์วันลาคงเหลือประจำปี {activeQuotaYear}
           </h3>
           <button
             onClick={async () => {
@@ -70,13 +83,29 @@ export default function HomeDashboard({ currentUser, userPolicies, requests, onD
             myPolicies.map((pol) => {
               const meta = getLeaveTypeMeta(pol.leave_type);
               const Icon = meta.icon;
-              const dynamicUsedDays = requests
-                .filter(r => r.user_id === currentUser?.id && r.leave_type === pol.leave_type && r.status !== 'Rejected')
-                .reduce((sum, r) => sum + Number(r.leave_duration), 0);
+              const policyYear = Number(pol.year) || activeQuotaYear;
+              const matchingRequests = requests.filter(
+                r =>
+                  r.user_id === currentUser?.id &&
+                  isSamePolicyLeaveType(r.leave_type, pol.leave_type) &&
+                  isRequestCountedInQuota(r, policyYear)
+              );
+              const dynamicUsedDays = matchingRequests.reduce((sum, r) => sum + Number(r.leave_duration), 0);
+              const isSickCard = isSickLeaveType(pol.leave_type);
+              const isAnnualCard = isAnnualLeaveType(pol.leave_type);
+              const annualEffectiveDate = isAnnualCard ? normalizeEffectiveDate(pol.effective_date) : null;
+              const todayIso = new Date().toISOString().split('T')[0];
+              const isAnnualLockedToday = Boolean(annualEffectiveDate && todayIso < annualEffectiveDate);
+              const sickWithCertUsed = isSickCard
+                ? matchingRequests.filter(r => isSickLeaveWithCert(r.leave_type)).reduce((sum, r) => sum + Number(r.leave_duration), 0)
+                : 0;
+              const sickWithoutCertUsed = isSickCard
+                ? matchingRequests.filter(r => isSickLeaveWithoutCert(r.leave_type)).reduce((sum, r) => sum + Number(r.leave_duration), 0)
+                : 0;
                 
               const displayUsed = dynamicUsedDays;
               const displayRemaining = Math.max(0, pol.max_days - displayUsed);
-              const percentUsed = Math.min(100, (displayUsed / pol.max_days) * 100);
+              const percentUsed = pol.max_days > 0 ? Math.min(100, (displayUsed / pol.max_days) * 100) : 0;
 
               return (
                 <div key={pol.id} className="glass-card-clean-clean rounded-2xl p-3 sm:p-4 md:p-5 border border-slate-200 dark:border-[var(--card-border)] relative space-y-2.5 sm:space-y-3 shadow-sm flex flex-col justify-between">
@@ -119,6 +148,24 @@ export default function HomeDashboard({ currentUser, userPolicies, requests, onD
                         style={{ width: `${percentUsed}%` }}
                       ></div>
                     </div>
+                    {isSickCard && (sickWithCertUsed > 0 || sickWithoutCertUsed > 0) && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-[var(--text-muted)]">
+                        <span>มีใบรับรองฯ: <strong className="text-rose-600 dark:text-rose-400">{sickWithCertUsed}</strong> วัน</span>
+                        <span>•</span>
+                        <span>ไม่มีฯ: <strong className="text-orange-600 dark:text-orange-400">{sickWithoutCertUsed}</strong> วัน</span>
+                      </div>
+                    )}
+                    {annualEffectiveDate && (
+                      <div className={`text-[10px] font-semibold ${
+                        isAnnualLockedToday
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}>
+                        {isAnnualLockedToday
+                          ? `เริ่มใช้สิทธิ์ได้ ${formatDateDMY(annualEffectiveDate)}`
+                          : `เริ่มมีสิทธิ์ตั้งแต่ ${formatDateDMY(annualEffectiveDate)}`}
+                      </div>
+                    )}
                   </div>
 
                 </div>

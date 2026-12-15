@@ -1,8 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { X, Save, AlertTriangle, RefreshCcw, Ban } from 'lucide-react';
+import { getRequestLeaveTypeOptions } from '../../lib/leaveTypeUtils';
 
 export default function AdminEditLeaveModal({ isOpen, onClose, request, holidays = [], onAdminAction, isSubmitting, users = [], agencies = [], departments = [], leaveTypes = [] }) {
   if (!isOpen || !request) return null;
+
+  const requestLeaveTypeOptions = useMemo(
+    () => getRequestLeaveTypeOptions(leaveTypes, request?.leave_type),
+    [leaveTypes, request?.leave_type]
+  );
 
   const [dateStart, setDateStart] = useState(request.date_start);
   const [dateEnd, setDateEnd] = useState(request.date_end);
@@ -118,19 +124,9 @@ export default function AdminEditLeaveModal({ isOpen, onClose, request, holidays
             <div>
               <label className="block text-sm font-semibold text-[var(--text-main)] mb-1.5">ประเภทการลา</label>
               <select value={leaveType} onChange={e => setLeaveType(e.target.value)} className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-[var(--text-main)] focus:ring-2 focus:ring-blue-500 outline-none">
-                {leaveTypes.length > 0 ? (
-                  leaveTypes.map(t => (
-                    <option key={t.id} value={t.name}>{t.name}</option>
-                  ))
-                ) : (
-                  <>
-                    <option value="ลาพักร้อน">ลาพักร้อน</option>
-                    <option value="ลากิจไม่ได้รับค่าจ้าง">ลากิจไม่ได้รับค่าจ้าง</option>
-                    <option value="ลากิจได้รับค่าจ้าง">ลากิจได้รับค่าจ้าง</option>
-                    <option value="ลาป่วย">ลาป่วย</option>
-                    <option value="ลาอื่นๆ">ลาอื่นๆ</option>
-                  </>
-                )}
+                {requestLeaveTypeOptions.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
               </select>
             </div>
 

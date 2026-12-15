@@ -1,5 +1,19 @@
 import { supabase } from '../lib/supabase';
 
+const getPolicyLeaveType = (leaveType) => {
+  const normalized = typeof leaveType === 'string' ? leaveType.trim() : '';
+  if (
+    normalized === 'ลาป่วย' ||
+    normalized === 'ลาป่วยมีใบรับรองแพทย์' ||
+    normalized === 'ลาป่วยไม่มีใบรับรองแพทย์' ||
+    normalized.toLowerCase() === 'sick' ||
+    normalized.toLowerCase() === 'sick leave'
+  ) {
+    return 'ลาป่วย';
+  }
+  return normalized;
+};
+
 // ==========================================
 // 1. Fetching Data (Get All)
 // ==========================================
@@ -391,15 +405,30 @@ export const rejectStep = async (requestId, stepNumber, comment) => {
 // 4. User Policies (Quotas)
 // ==========================================
 
+const isMissingEffectiveDateColumnError = (err) => {
+  const msg = String(err?.message || err?.details || '').toLowerCase();
+  return msg.includes('effective_date') && (msg.includes('column') || msg.includes('schema cache'));
+};
+
+const normalizeEffectiveDateField = (value) => {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+};
+
 export const createUserPolicy = async (policyData) => {
   const currentYear = new Date().getFullYear();
+  const effectiveDate = normalizeEffectiveDateField(policyData.effective_date);
   const payload = {
     user_id: policyData.user_id,
-    leave_type: policyData.leave_type,
+    leave_type: getPolicyLeaveType(policyData.leave_type),
     max_days: Number(policyData.max_days) || 0,
     used_days: Number(policyData.used_days) || 0,
     year: Number(policyData.year) || currentYear
   };
+  if (effectiveDate !== null || Object.prototype.hasOwnProperty.call(policyData, 'effective_date')) {
+    payload.effective_date = effectiveDate;
+  }
   
   const { data, error } = await supabase
     .from('user_policies')
@@ -407,19 +436,38 @@ export const createUserPolicy = async (policyData) => {
     .select()
     .single();
     
-  if (error) throw error;
+  if (error) {
+    if (isMissingEffectiveDateColumnError(error)) {
+      if (effectiveDate) {
+        throw new Error('ยังไม่ได้เพิ่มคอลัมน์ effective_date ในตาราง user_policies กรุณารันไฟล์ SQL Migration (20261215_annual_leave_effective_date.sql) บน Supabase ก่อนบันทึกวันที่เริ่มมีสิทธิ์ลาพักร้อน');
+      }
+      const { effective_date: _ignored, ...fallbackPayload } = payload;
+      const retry = await supabase
+        .from('user_policies')
+        .upsert([fallbackPayload], { onConflict: 'user_id,leave_type,year' })
+        .select()
+        .single();
+      if (retry.error) throw retry.error;
+      return retry.data;
+    }
+    throw error;
+  }
   return data;
 };
 
 export const updateUserPolicy = async (id, policyData) => {
+  const effectiveDate = normalizeEffectiveDateField(policyData.effective_date);
   const payload = {
     user_id: policyData.user_id,
-    leave_type: policyData.leave_type,
+    leave_type: getPolicyLeaveType(policyData.leave_type),
     max_days: Number(policyData.max_days) || 0,
     used_days: Number(policyData.used_days) || 0
   };
   if (policyData.year) {
     payload.year = Number(policyData.year);
+  }
+  if (effectiveDate !== null || Object.prototype.hasOwnProperty.call(policyData, 'effective_date')) {
+    payload.effective_date = effectiveDate;
   }
   
   const { data, error } = await supabase
@@ -429,7 +477,23 @@ export const updateUserPolicy = async (id, policyData) => {
     .select()
     .single();
     
-  if (error) throw error;
+  if (error) {
+    if (isMissingEffectiveDateColumnError(error)) {
+      if (effectiveDate) {
+        throw new Error('ยังไม่ได้เพิ่มคอลัมน์ effective_date ในตาราง user_policies กรุณารันไฟล์ SQL Migration (20261215_annual_leave_effective_date.sql) บน Supabase ก่อนบันทึกวันที่เริ่มมีสิทธิ์ลาพักร้อน');
+      }
+      const { effective_date: _ignored, ...fallbackPayload } = payload;
+      const retry = await supabase
+        .from('user_policies')
+        .update(fallbackPayload)
+        .eq('id', id)
+        .select()
+        .single();
+      if (retry.error) throw retry.error;
+      return retry.data;
+    }
+    throw error;
+  }
   return data;
 };
 
@@ -442,14 +506,16 @@ export const deleteUserPolicy = async (id) => {
   if (error) throw error;
 };
 
-export const updateUserPolicyUsedDays = async (userId, leaveType, diffAmount) => {
-  // Fetch current policy
+export const updateUserPolicyUsedDays = async (userId, leaveType, diffAmount, targetYear = null) => {
+  const policyLeaveType = getPolicyLeaveType(leaveType);
+  const resolvedYear = Number(targetYear) || new Date().getFullYear();
+  // Fetch policy for target calendar year
   const { data: policy, error: fetchError } = await supabase
     .from('user_policies')
     .select('*')
     .eq('user_id', userId)
-    .eq('leave_type', leaveType)
-    .eq('year', new Date().getFullYear())
+    .eq('leave_type', policyLeaveType)
+    .eq('year', resolvedYear)
     .single();
 
   if (fetchError && fetchError.code !== 'PGRST116') {
@@ -457,7 +523,7 @@ export const updateUserPolicyUsedDays = async (userId, leaveType, diffAmount) =>
   }
   
   if (policy) {
-    const newUsed = Number(policy.used_days) + Number(diffAmount);
+    const newUsed = Math.max(0, Number(policy.used_days) + Number(diffAmount));
     const { error: updateError } = await supabase
       .from('user_policies')
       .update({ used_days: newUsed })
@@ -465,7 +531,7 @@ export const updateUserPolicyUsedDays = async (userId, leaveType, diffAmount) =>
       
     if (updateError) throw updateError;
   } else if (diffAmount > 0) {
-    console.warn("No user policy found to update for:", userId, leaveType);
+    console.warn("No user policy found to update for:", userId, policyLeaveType);
   }
 };
 
@@ -672,20 +738,70 @@ export const listAllAttachmentStorageFiles = async () => {
   return filePaths;
 };
 
+export const extractAttachmentStoragePath = (fileUrl) => {
+  if (typeof fileUrl !== 'string' || !fileUrl.trim()) return '';
+  const cleanUrl = fileUrl.split('?')[0].trim();
+  const marker = `/${ATTACHMENTS_BUCKET}/`;
+  const idx = cleanUrl.indexOf(marker);
+  if (idx === -1) return '';
+  const rawPath = cleanUrl.slice(idx + marker.length).replace(/^\/+/, '');
+  try {
+    return decodeURIComponent(rawPath);
+  } catch {
+    return rawPath;
+  }
+};
+
+export const listRetainedAttachmentStoragePaths = async () => {
+  if (typeof supabase?.from !== 'function') return new Set();
+  const rows = await fetchAllRows(() =>
+    supabase.from('attachments').select('file_url').order('id', { ascending: true })
+  );
+  const retained = new Set();
+  for (const row of rows) {
+    const p = extractAttachmentStoragePath(row?.file_url);
+    if (p) retained.add(p);
+  }
+  return retained;
+};
+
+export const getAttachmentStorageSummary = async () => {
+  const [allPaths, retainedSet] = await Promise.all([
+    listAllAttachmentStorageFiles(),
+    listRetainedAttachmentStoragePaths()
+  ]);
+  const orphanPaths = allPaths.filter((p) => !retainedSet.has(p));
+  const retainedCount = allPaths.length - orphanPaths.length;
+  return {
+    total_files: allPaths.length,
+    retained_files: retainedCount,
+    orphan_files: orphanPaths.length,
+    orphan_paths: orphanPaths
+  };
+};
+
 export const purgeAttachmentStorageBucket = async (confirmationText) => {
   if (confirmationText !== STORAGE_PURGE_CONFIRMATION_TEXT) {
     throw new Error('คำยืนยันไม่ถูกต้อง กรุณาพิมพ์ข้อความยืนยันให้ตรงทุกตัวอักษร');
   }
 
-  const paths = await listAllAttachmentStorageFiles();
-  if (paths.length === 0) {
-    return { deleted_files: 0, remaining_files: 0 };
+  const [allPaths, retainedSet] = await Promise.all([
+    listAllAttachmentStorageFiles(),
+    listRetainedAttachmentStoragePaths()
+  ]);
+  const targetPaths = allPaths.filter((p) => !retainedSet.has(p));
+  const retainedCount = allPaths.length - targetPaths.length;
+
+  if (targetPaths.length === 0) {
+    return retainedCount > 0
+      ? { deleted_files: 0, remaining_files: allPaths.length, retained_files: retainedCount }
+      : { deleted_files: 0, remaining_files: 0 };
   }
 
   const batchSize = 100;
   let removedCount = 0;
-  for (let i = 0; i < paths.length; i += batchSize) {
-    const batch = paths.slice(i, i + batchSize);
+  for (let i = 0; i < targetPaths.length; i += batchSize) {
+    const batch = targetPaths.slice(i, i + batchSize);
     const { data, error } = await supabase.storage
       .from(ATTACHMENTS_BUCKET)
       .remove(batch);
@@ -696,13 +812,14 @@ export const purgeAttachmentStorageBucket = async (confirmationText) => {
     }
   }
 
-  const remaining = await listAllAttachmentStorageFiles();
-  if (remaining.length > 0 && removedCount === 0) {
+  const remainingAll = await listAllAttachmentStorageFiles();
+  const remainingOrphans = remainingAll.filter((p) => !retainedSet.has(p));
+  if (remainingOrphans.length > 0 && removedCount === 0) {
     throw new Error('ไม่สามารถลบไฟล์ใน Storage Bucket ได้ (สิทธิ์ RLS ยังไม่อนุญาต) กรุณารัน SQL Migration เพิ่มสิทธิ์ลบสำหรับ SuperAdmin ก่อน');
   }
 
-  return {
-    deleted_files: paths.length - remaining.length,
-    remaining_files: remaining.length
-  };
+  const deletedCount = Math.max(0, targetPaths.length - remainingOrphans.length);
+  return retainedCount > 0
+    ? { deleted_files: deletedCount, remaining_files: remainingAll.length, retained_files: retainedCount }
+    : { deleted_files: deletedCount, remaining_files: remainingAll.length };
 };

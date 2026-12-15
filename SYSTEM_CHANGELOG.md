@@ -1,12 +1,13 @@
 # 📘 ระบบลางานออนไลน์ (Leave Management System - S Metal Tech)
 ## 📝 เอกสารประวัติการพัฒนา สถาปัตยกรรมระบบ และบันทึกการแก้ไข (System Changelog & Architecture)
 
-> **บันทึกข้อมูลล่าสุดเมื่อ:** 23 พฤศจิกายน 2026 (เพิ่มฟีเจอร์รีเซ็ตคำขอลาขึ้นปีใหม่ LEV-0001 & ล้าง Storage Bucket สำหรับ SuperAdmin + Deploy Production)<br>
+> **บันทึกข้อมูลล่าสุดเมื่อ:** 15 ธันวาคม 2026 (แยกลาป่วย 2 ประเภทโควต้ารวม 30 วัน, Export Excel แยกประเภท, รวมจัดการโควต้า & วันเริ่มสิทธิ์ลาพักร้อนในหน้าพนักงาน, แยกประวัติลาป่วยปี 2026 และปรับระบบรีเซ็ตขึ้นปีใหม่ให้เก็บ พ.ย.–ธ.ค. ไว้โดยไม่คิดโควต้า + Deploy Production)<br>
 > **จัดทำโดย:** แอ๊น (Antigravity AI Assistant) ร่วมกับ พี่ต้น (P'Ton)  
 > **สำหรับ:** พี่ต้น, น้องจ๊ะ (Codex), น้องแอ๊น (Antigravity) และทีมพัฒนาในอนาคต<br>
 > **อัปเดตบันทึกหน้า Login โดย:** จ๊ะ (Codex) วันที่ 9 พฤศจิกายน 2026<br>
 > **อัปเดตบันทึกความปลอดภัย LINE โดย:** แอ๊น (Antigravity) วันที่ 19 พฤศจิกายน 2026<br>
-> **อัปเดตบันทึกรีเซ็ตขึ้นปีใหม่โดย:** แอ๊น (Antigravity) วันที่ 23 พฤศจิกายน 2026
+> **อัปเดตบันทึกรีเซ็ตขึ้นปีใหม่โดย:** แอ๊น (Antigravity) วันที่ 23 พฤศจิกายน 2026<br>
+> **อัปเดตบันทึกลาป่วย 2 ประเภท โควต้าในหน้าพนักงาน & รีเซ็ตเก็บ พ.ย.–ธ.ค. โดย:** แอ๊น (Antigravity) วันที่ 15 ธันวาคม 2026
 
 ---
 
@@ -26,8 +27,8 @@
 | :--- | :--- | :--- |
 | `public.users` | ข้อมูลโปรไฟล์พนักงาน (UID, Email, Fullname, Role, แผนก, รูป) | **ไม่มีการเก็บรหัสผ่าน (password_hash = NULL)** |
 | `auth.users` | ข้อมูลบัญชีความปลอดภัยของ Supabase Auth | จัดเก็บและเข้ารหัสรหัสผ่านด้วย `bcrypt` |
-| `public.user_policies` | โควตาวันลาของพนักงานแต่ละคนในแต่ละปี (9 ประเภท) | มี Unique Key `(user_id, leave_type, year)` |
-| `public.leave_requests` | ข้อมูลคำขอลางาน (รหัส `LEV-XXXX`, วันที่, ประเภท, สถานะ) | Live 3 ต.ค. 2026 ใช้ Function แบบ MAX+1; พี่ต้นยอมรับเลขซ้ำกับประวัติที่ลบแล้ว จึงคงวิธีเดิม |
+| `public.user_policies` | โควตาวันลาของพนักงานแต่ละคนในแต่ละปี + `effective_date` (วันเริ่มมีสิทธิ์ลาพักร้อน) | มี Unique Key `(user_id, leave_type, year)`, โควต้า `ลาป่วย` ใช้ร่วมกันทั้งมี/ไม่มีใบรับรองแพทย์ |
+| `public.leave_requests` | ข้อมูลคำขอลางาน (รหัส `LEV-XXXX`, วันที่, ประเภท, สถานะ, `exclude_from_quota`) | ใบลา พ.ย.–ธ.ค. ที่เก็บไว้หลังรีเซ็ตจะเติมปีนำหน้า (เช่น `2026-LEV-0846`) และตั้ง `exclude_from_quota = true` |
 | `public.approval_steps` | ขั้นตอนการอนุมัติ 3 ลำดับ (หัวหน้า -> ผู้จัดการ -> HR) | เก็บประวัติและ Comment ของผู้อนุมัติแต่ละท่าน |
 | `public.attachments` | ไฟล์แนบเอกสารใบลา | เก็บใน Supabase Storage Bucket `attachments` |
 | `public.agencies` / `departments` | ข้อมูลฝ่าย และ แผนก ขององค์กร | |
@@ -284,6 +285,41 @@
   - รัน SQL Preflight + Migration + Verification บน Supabase LMS (`jkndpfqefprfrnftqqxs`) สำเร็จ (`anon_can_exec = false`, `auth_can_exec = true`, policy สร้างเรียบร้อย) โดยไม่มีการลบข้อมูลจริงระหว่างทดสอบ
   - รัน Unit Tests (`tests/annual-reset.test.cjs`, `tests/report-delete.test.cjs`, `tests/holiday-persistence.test.cjs`) ผ่าน **20/20** และ `npm run build` ผ่านเรียบร้อย
   - Push ขึ้น `origin/main` (Commit `4814f59`) และ Deploy ขึ้น GitHub Pages (`gh-pages`, Production Asset `index-CKRFXzwn.js`) สำเร็จ — รายละเอียดส่งต่ออยู่ใน `HANDOVER_ANNUAL_RESET_20261123.md`
+
+### 🔹 15 ธันวาคม 2026: แยกลาป่วย 2 ประเภท (โควต้ารวม 30 วัน), Export Excel แยกประเภท, รวมโควต้า & วันเริ่มสิทธิ์ลาพักร้อนในหน้าพนักงาน, แยกประวัติลาป่วยปี 2026 และปรับรีเซ็ตขึ้นปีใหม่ให้คงเหลือ พ.ย.–ธ.ค.
+
+- **1. แยกลาป่วยเป็น 2 ประเภท ใช้โควต้า “ลาป่วย” ร่วมกัน (30 วัน) + บังคับแนบไฟล์:**
+  - สร้างตัวช่วยกลาง `src/lib/leaveTypeUtils.js` แตกตัวเลือก `ลาป่วย` ในฟอร์มยื่น/แก้ไขใบลา (`LeaveFormModal.jsx`, `AdminEditLeaveModal.jsx`) เป็น **`ลาป่วยมีใบรับรองแพทย์`** และ **`ลาป่วยไม่มีใบรับรองแพทย์`** โดยผูกหัก/คืน/แสดงยอดคงเหลือเข้าโควต้า `ลาป่วย` เดียวกันครบทุกจุด (`App.jsx`, `supabaseApi.js`, `HomeDashboard.jsx`, `LeaveDetailsModal.jsx`, `UserProfileModal.jsx`) และปรับไอคอนแยกสีชัดเจนใน `LeaveTypeBadge.jsx`
+  - **เงื่อนไขการแนบไฟล์ (`LeaveFormModal.jsx`):**
+    - `ลาป่วยมีใบรับรองแพทย์`: **บังคับต้องแนบไฟล์** (รูปภาพหรือ PDF) หากไม่แนบจะไม่สามารถส่งคำขอได้ (กรณีแก้ไขใบลาเดิมที่มีไฟล์แนบอยู่แล้วนับว่ามีไฟล์)
+    - `ลาป่วยไม่มีใบรับรองแพทย์`: ไม่บังคับแนบไฟล์ และตัดคำว่า `/ ใบรับรองแพทย์` ออกเหลือ **`แนบไฟล์หลักฐาน (ถ้ามี)`**
+  - **Backfill ข้อมูลลาป่วยปี 2026 (`supabase/migrations/20261215_backfill_sick_leave_subtypes.sql`):** แยกประวัติ `ลาป่วย` ตั้งแต่ `2026-01-01` ทั้งหมด **122 รายการ** ตามการมีไฟล์แนบใน `public.attachments` → **`ลาป่วยมีใบรับรองแพทย์` 65 รายการ** (`Approved` 64, `Pending` 1) และ **`ลาป่วยไม่มีใบรับรองแพทย์` 57 รายการ** (`Approved` 54, `Rejected` 3), เหลือ `ลาป่วย` เดิม `0` รายการ โดยไม่กระทบยอดโควต้า
+  - **RPC คืนโควต้ารายงาน (`supabase/migrations/20261215_shared_sick_leave_refund.sql`):** อัปเดต `lms_delete_report_requests` ให้ map ลาป่วยทั้ง 2 ประเภทย่อยกลับเข้าโควต้า `ลาป่วย`
+
+- **2. Export Excel แยกประเภทลาป่วยชัดเจน (`src/lib/reportExport.js`, `src/components/ReportPage.jsx`):**
+  - **Sheet 1 (`รายงานการลา`):** คงคอลัมน์เดิมครบ 11 คอลัมน์ โดยคอลัมน์ `ประเภท` แยก `ลาป่วยมีใบรับรองแพทย์` และ `ลาป่วยไม่มีใบรับรองแพทย์` ชัดเจน
+  - **Sheet 2 (`สรุปวันลาแยกประเภท`):** เพิ่มชีตสรุปรายพนักงาน แยกคอลัมน์ `ลาป่วยมีใบรับรองแพทย์ (วัน)`, `ลาป่วยไม่มีใบรับรองแพทย์ (วัน)`, `รวมลาป่วยทั้งหมด (วัน)`, `สิทธิ์ลาป่วยรวม (วัน)` และ `ลาป่วยคงเหลือ (วัน)` พร้อมปรับความกว้างคอลัมน์อัตโนมัติ
+
+- **3. รวมการกำหนดโควต้าวันลา + วันที่เริ่มมีสิทธิ์ลาพักร้อน จบในหน้าพนักงาน (`UserManagement.jsx`, `UsersPage.jsx`, `userQuotaSync.js`) & ลบแท็บซ้ำซ้อน (`SettingsPage.jsx`):**
+  - ย้ายการจัดการโควต้าวันลา (เพิ่ม/แก้ไข/ลบ + ปุ่มลัด **เติมโควต้ามาตรฐาน**) เข้ามาอยู่ใน Modal **เพิ่มพนักงานใหม่** และ **แก้ไขข้อมูลพนักงาน** ด้วยโครงสร้าง Modal มาตรฐาน iOS Safari (`createPortal`, `100svh`, Safe Area, Fixed Header/Footer, Scroll เฉพาะ Body) ใช้งานสะดวกทั้งมือถือและคอมพิวเตอร์
+  - เพิ่มคอลัมน์ `public.user_policies.effective_date DATE NULL` (`supabase/migrations/20261215_annual_leave_effective_date.sql`) สำหรับกำหนด **วันที่เริ่มมีสิทธิ์ลาพักร้อน** — หากยังไม่ถึงวันที่กำหนด พนักงานจะลาพักร้อนสำหรับวันก่อนวันที่กำหนดไม่ได้ (สามารถยื่นล่วงหน้าได้เฉพาะวันลาตั้งแต่วันที่เริ่มมีสิทธิ์เป็นต้นไป `date_start >= effective_date`; หากไม่ระบุ = ใช้สิทธิ์ได้ทันที) และแสดงวันที่เริ่มมีสิทธิ์บนการ์ด `ลาพักร้อน` ใน `HomeDashboard.jsx` และ `UserProfileModal.jsx`
+  - นำแท็บ **โควตาวันลา** ที่ซ้ำซ้อนออกจากเมนู **ตั้งค่าระบบ** (`SettingsPage.jsx`) เหลือ 5 แท็บ (ประเภทการลา, วันหยุดประจำปี, หน่วยงาน, ฝ่าย/แผนก, ฐานข้อมูล)
+
+- **4. ปรับระบบรีเซ็ตขึ้นปีใหม่ให้คงเหลือ พ.ย.–ธ.ค. ของทุกปี โดยไม่นำมาคิดโควต้าปีใหม่ (`supabase/migrations/20261215_annual_reset_retain_nov_dec.sql`, `SettingsPage.jsx`, `supabaseApi.js`):**
+  - เพิ่มคอลัมน์ `public.leave_requests.exclude_from_quota BOOLEAN NOT NULL DEFAULT false` และอัปเดต FK `approval_steps` / `attachments` เป็น `ON UPDATE CASCADE ON DELETE CASCADE`
+  - เมื่อ SuperAdmin กดปุ่ม **รีเซ็ตคำขอลาขึ้นปีใหม่ (LEV-0001)**:
+    - ลบเฉพาะคำขอลาช่วง ม.ค.–ต.ค. (พร้อมขั้นตอนอนุมัติและเอกสารแนบที่เกี่ยวข้อง)
+    - **คงเหลือคำขอลาเดือน พ.ย.–ธ.ค. ของทุกปีไว้** โดยเติมปีนำหน้าเลขที่คำขอ (เช่น `2026-LEV-0846` รวมถึง child PKs โดยไม่แก้ `file_url`) และตั้ง `exclude_from_quota = true`
+    - **รีเซ็ต/สร้างโควต้าปีใหม่เริ่มนับใหม่วันที่ 1 มกราคม (`used_days = 0`)** โดยคง `max_days` และ `effective_date` (วันที่เริ่มมีสิทธิ์ลาพักร้อน) ของพนักงานทุกคนไว้เหมือนเดิม
+    - เลขที่คำขอลาใหม่ของปีใหม่ยังคงเริ่มที่ **`LEV-0001`** (มีผลเฉพาะเมื่อกดปุ่มยืนยันรีเซ็ตเท่านั้น)
+  - ปรับปุ่ม **ลบไฟล์เก่าใน Storage Bucket (`attachments`)** ให้ลบเฉพาะไฟล์ที่ไม่มีใบลาอ้างอิงแล้ว (Orphan files) และเก็บรักษาไฟล์แนบของใบลา พ.ย.–ธ.ค. ที่ยังอยู่ในระบบไว้ครบ
+  - ฝั่ง Frontend (`HomeDashboard.jsx`, `LeaveFormModal.jsx`, `App.jsx`) นับโควต้าเฉพาะปีโควต้าปัจจุบันและข้ามรายการที่ `exclude_from_quota = true`
+
+- **5. การตรวจสอบ, Release และผลตรวจรับ:**
+  - ติดตั้ง SQL Migrations ทั้ง 4 ไฟล์บน Supabase LMS (`jkndpfqefprfrnftqqxs`) และตรวจสอบแล้ว (ไม่ได้กดรีเซ็ตลบข้อมูลจริง ข้อมูลเดิมครบ 973 รายการ)
+  - รัน Unit Tests (`tests/sick-leave-and-user-quota.test.cjs`, `tests/annual-reset.test.cjs`, `tests/report-delete.test.cjs`, `tests/holiday-persistence.test.cjs`) ผ่านครบ **26/26 tests** และ `npm run build` ผ่านเรียบร้อย
+  - Push ขึ้น `origin/main` (Commit `0f1adb9`) และ Deploy ขึ้น GitHub Pages (`gh-pages`, Production Asset `index-Bo1ftPa-.js`) สำเร็จ
+  - **ผลตรวจโดยผู้ใช้:** พี่ต้นทดสอบระบบบน Production จริงและยืนยันผ่านครบทุกข้อ — รายละเอียดส่งต่ออยู่ใน `HANDOVER_SICK_LEAVE_QUOTA_RESET_20261215.md`
 
 ## 🔮 4. แผนงานและพิมพ์เขียวการปรับปรุงในอนาคต (Future Roadmap & Notification Blueprint)
 

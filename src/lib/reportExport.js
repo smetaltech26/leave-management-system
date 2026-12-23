@@ -184,3 +184,94 @@ export const computeExcelColWidths = (rows = []) => {
     return { wch: Math.min(Math.max(maxLen + 4, 10), 42) };
   });
 };
+
+/**
+ * จัดแนวข้อความทุกเซลล์ในไฟล์ .xlsx ให้อยู่กึ่งกลางทั้งแนวนอนและแนวตั้ง
+ * (แถวหัวตารางตัวหนา + กึ่งกลาง / แถวข้อมูลปกติ + กึ่งกลาง)
+ * ใช้ XLSX.CFB ที่มีมาในแพ็กเกจ xlsx โดยไม่ต้องติดตั้งแพ็กเกจเพิ่ม
+ */
+export const buildCenteredXlsxBytes = (XLSX, workbook) => {
+  const raw = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+  const cfb = XLSX.CFB.read(new Uint8Array(raw), { type: 'array' });
+  const decoder = new TextDecoder('utf-8');
+  const encoder = new TextEncoder();
+
+  const stylesEntry = XLSX.CFB.find(cfb, '/xl/styles.xml');
+  if (!stylesEntry) {
+    return new Uint8Array(raw);
+  }
+
+  let stylesXml = decoder.decode(new Uint8Array(stylesEntry.content));
+
+  // เพิ่มฟอนต์ตัวหนาสำหรับหัวตารางแบบ dynamic ตามจำนวนฟอนต์เดิม
+  const fontsMatch = stylesXml.match(/<fonts count="(\d+)">([\s\S]*?)<\/fonts>/);
+  const existingFontCount = fontsMatch ? Number(fontsMatch[1]) : 1;
+  const headerFontId = existingFontCount;
+  if (fontsMatch) {
+    stylesXml = stylesXml.replace(
+      /<fonts count="\d+">[\s\S]*?<\/fonts>/,
+      `<fonts count="${existingFontCount + 1}">${fontsMatch[2]}<font><b/><sz val="12"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font></fonts>`
+    );
+  }
+
+  // เพิ่ม cellXfs สำหรับเซลล์ข้อมูลและหัวตารางแบบ dynamic
+  const cellXfsMatch = stylesXml.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
+  if (!cellXfsMatch) {
+    return new Uint8Array(raw);
+  }
+  const existingXfCount = Number(cellXfsMatch[1]);
+  const bodyStyleIdx = existingXfCount;
+  const headerStyleIdx = existingXfCount + 1;
+
+  const bodyXf = `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>`;
+  const headerXf = `<xf numFmtId="0" fontId="${headerFontId}" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>`;
+
+  stylesXml = stylesXml.replace(
+    /<cellXfs count="\d+">[\s\S]*?<\/cellXfs>/,
+    `<cellXfs count="${existingXfCount + 2}">${cellXfsMatch[2]}${bodyXf}${headerXf}</cellXfs>`
+  );
+
+  stylesEntry.content = encoder.encode(stylesXml);
+  stylesEntry.size = stylesEntry.content.length;
+
+  // ใส่ style index ให้ทุกเซลล์ในทุก worksheet (แทนที่ s="..." เดิมอย่างปลอดภัยถ้ามี)
+  for (const fullPath of cfb.FullPaths) {
+    if (!/^Root Entry\/xl\/worksheets\/sheet\d+\.xml$/i.test(fullPath)) continue;
+    const sheetEntry = XLSX.CFB.find(cfb, fullPath);
+    if (!sheetEntry) continue;
+
+    let sheetXml = decoder.decode(new Uint8Array(sheetEntry.content));
+    sheetXml = sheetXml.replace(/<row r="(\d+)"([^>]*)>([\s\S]*?)<\/row>/g, (_m, rowNum, rowAttrs, rowInner) => {
+      const styleIdx = rowNum === '1' ? headerStyleIdx : bodyStyleIdx;
+      const styledInner = rowInner.replace(/<c\b([^>]*)>/g, (_cm, cellAttrs) => {
+        const cleanedAttrs = cellAttrs.replace(/\s+s="\d+"/g, '');
+        return `<c${cleanedAttrs} s="${styleIdx}">`;
+      });
+      return `<row r="${rowNum}"${rowAttrs}>${styledInner}</row>`;
+    });
+
+    sheetEntry.content = encoder.encode(sheetXml);
+    sheetEntry.size = sheetEntry.content.length;
+  }
+
+  return new Uint8Array(XLSX.CFB.write(cfb, { type: 'array', fileType: 'zip', compression: true }));
+};
+
+export const downloadCenteredWorkbook = (XLSX, workbook, fileName) => {
+  if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') {
+    XLSX.writeFile(workbook, fileName);
+    return;
+  }
+  const bytes = buildCenteredXlsxBytes(XLSX, workbook);
+  const blob = new Blob([bytes], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};

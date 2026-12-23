@@ -24,7 +24,7 @@
     "User": false
   },
   {
-    "เมนู": "รายงาน",
+    "เมนู": "รายงานการลา",
     "MenuItems": "sidebarManu5",
     "SuperAdmin": true,
     "Admin": true,
@@ -92,6 +92,22 @@
     "MenuItems": "sidebarManu14",
     "SuperAdmin": true,
     "Admin": false,
+    "SuperUser": false,
+    "User": false
+  },
+  {
+    "เมนู": "บันทึกมาสาย & ใบเตือน",
+    "MenuItems": "sidebarManu15",
+    "SuperAdmin": true,
+    "Admin": false,
+    "SuperUser": false,
+    "User": false
+  },
+  {
+    "เมนู": "รายงานขาด มาสาย ใบเตือน",
+    "MenuItems": "sidebarManu16",
+    "SuperAdmin": true,
+    "Admin": true,
     "SuperUser": false,
     "User": false
   }

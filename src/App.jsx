@@ -9,7 +9,9 @@ import LoginPage from './components/LoginPage';
 import UsersPage from './components/UsersPage';
 import SettingsPage from './components/SettingsPage';
 import ReportPage from './components/ReportPage';
+import DisciplineReportPage from './components/DisciplineReportPage';
 import PermissionsPage from './components/admin/PermissionsPage';
+import DisciplineManagementPage from './components/admin/DisciplineManagementPage';
 
 import * as api from './services/supabaseApi';
 import { supabase } from './lib/supabase';
@@ -26,6 +28,7 @@ export default function App() {
   const [departments, setDepartments] = useState([]);
   const [permissions, setPermissions] = useState([]);
   const [leaveTypes, setLeaveTypes] = useState([]);
+  const [disciplineRecords, setDisciplineRecords] = useState([]);
   const [loadingData, setLoadingData] = useState(true);
 
   const { showConfirm, showAlert } = useModal();
@@ -126,7 +129,7 @@ export default function App() {
     setLoadingData(true);
     const loadData = async () => {
       try {
-        const [u, p, r, h, a, d, perms, lt] = await Promise.all([
+        const [u, p, r, h, a, d, perms, lt, disc] = await Promise.all([
           api.fetchAllUsers(),
           api.fetchAllUserPolicies(),
           api.fetchAllRequests(),
@@ -134,7 +137,11 @@ export default function App() {
           api.fetchAllAgencies(),
           api.fetchAllDepartments(),
           api.fetchAllPermissions(),
-          api.fetchAllLeaveTypes()
+          api.fetchAllLeaveTypes(),
+          api.fetchAllDisciplineRecords().catch((discErr) => {
+            console.warn('Could not load discipline records:', discErr);
+            return [];
+          })
         ]);
         setUsers(u);
         setUserPolicies(p);
@@ -144,6 +151,7 @@ export default function App() {
         setDepartments(d);
         setPermissions(perms);
         setLeaveTypes(lt);
+        setDisciplineRecords(disc);
       } catch (err) {
         console.error("Failed to load initial data:", err);
       } finally {
@@ -467,12 +475,17 @@ export default function App() {
 
   const refreshRequests = async () => {
     try {
-      const [updatedRequests, updatedPolicies] = await Promise.all([
+      const [updatedRequests, updatedPolicies, updatedDiscipline] = await Promise.all([
         api.fetchAllRequests(),
-        api.fetchAllUserPolicies()
+        api.fetchAllUserPolicies(),
+        api.fetchAllDisciplineRecords().catch((discErr) => {
+          console.warn('Could not refresh discipline records:', discErr);
+          return disciplineRecords;
+        })
       ]);
       setRequests(updatedRequests);
       setUserPolicies(updatedPolicies);
+      setDisciplineRecords(updatedDiscipline);
     } catch (err) {
       console.error("Refresh Error:", err);
       await showAlert("ไม่สามารถรีโหลดข้อมูลได้: " + err.message);
@@ -638,6 +651,8 @@ export default function App() {
               users={users}
               onRefresh={refreshRequests}
               leaveTypes={leaveTypes}
+              holidays={holidays}
+              disciplineRecords={disciplineRecords}
             />
           )}
 
@@ -684,6 +699,19 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'discipline' && (
+            <DisciplineManagementPage
+              users={users}
+              currentUser={currentUser}
+              agencies={agencies}
+              departments={departments}
+              requests={requests}
+              holidays={holidays}
+              disciplineRecords={disciplineRecords}
+              setDisciplineRecords={setDisciplineRecords}
+            />
+          )}
+
           {activeTab === 'settings' && (
             <SettingsPage
               currentUser={currentUser}
@@ -700,6 +728,19 @@ export default function App() {
               setDepartments={setDepartments}
               leaveTypes={leaveTypes}
               setLeaveTypes={setLeaveTypes}
+            />
+          )}
+
+          {activeTab === 'discipline-report' && (
+            <DisciplineReportPage
+              currentUser={currentUser}
+              users={users}
+              agencies={agencies}
+              departments={departments}
+              requests={requests}
+              holidays={holidays}
+              disciplineRecords={disciplineRecords}
+              setDisciplineRecords={setDisciplineRecords}
             />
           )}
 

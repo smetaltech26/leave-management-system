@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Calendar, Clock, CheckCircle2, XCircle, PlusCircle, Sparkles, Send, ShieldCheck, HeartPulse, Luggage, Search, Edit2, Trash2, Eye, RefreshCcw } from 'lucide-react';
 import LeaveDetailsModal from './LeaveDetailsModal';
+import AttendanceScoreSection from './AttendanceScoreSection';
 import LeaveTypeBadge, { getLeaveTypeMeta } from './ui/LeaveTypeBadge';
 import { useModal } from '../contexts/ModalContext';
 import {
@@ -16,7 +17,7 @@ import {
   isRequestCountedInQuota
 } from '../lib/leaveTypeUtils';
 
-export default function HomeDashboard({ currentUser, userPolicies, requests, onDeleteRequest, onOpenLeaveModal, setActiveTab, agencies, departments, users, onRefresh, leaveTypes = [] }) {
+export default function HomeDashboard({ currentUser, userPolicies, requests, onDeleteRequest, onOpenLeaveModal, setActiveTab, agencies, departments, users, onRefresh, leaveTypes = [], holidays = [], disciplineRecords = [] }) {
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { showConfirm } = useModal();
@@ -178,6 +179,14 @@ export default function HomeDashboard({ currentUser, userPolicies, requests, onD
           )}
         </div>
       </div>
+
+      {/* Attendance & Discipline Score Dashboard */}
+      <AttendanceScoreSection
+        currentUser={currentUser}
+        requests={requests}
+        holidays={holidays}
+        disciplineRecords={disciplineRecords}
+      />
 
       {/* Recent Leave Requests (Table Format) */}
       <div className="bg-white dark:bg-[var(--card-bg)] rounded-3xl border border-slate-200 dark:border-[var(--card-border)] overflow-hidden shadow-sm">

@@ -5,7 +5,7 @@ import LeaveTypeBadge from './ui/LeaveTypeBadge';
 import LeaveDetailsModal from './LeaveDetailsModal';
 import { useModal } from '../contexts/ModalContext';
 import { reportScope, visibleSelection, toggleReportSelection } from '../lib/reportSelection';
-import { buildReportDetailRows, buildReportSummaryRows, computeExcelColWidths } from '../lib/reportExport';
+import { buildReportDetailRows, buildReportSummaryRows, computeExcelColWidths, downloadCenteredWorkbook } from '../lib/reportExport';
 
 export default function ReportPage({ requests, users, agencies, departments, leaveTypes = [], userPolicies = [], currentUser, onDeleteRequests }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -148,7 +148,7 @@ export default function ReportPage({ requests, users, agencies, departments, lea
       XLSX.utils.book_append_sheet(workbook, summarySheet, 'สรุปวันลาแยกประเภท');
     }
     
-    XLSX.writeFile(workbook, fileName);
+    downloadCenteredWorkbook(XLSX, workbook, fileName);
   };
 
   const StatusBadge = ({ status }) => {

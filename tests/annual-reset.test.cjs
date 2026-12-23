@@ -170,19 +170,32 @@ test('storage cleanup preserves files referenced by retained Nov-Dec attachments
 
   const api = apiFor({
     from: (table) => {
-      assert.equal(table, 'attachments');
-      return {
-        select: () => ({
-          order: () => ({
-            range: async (from) => ({
-              data: from === 0
-                ? [{ file_url: 'https://example.supabase.co/storage/v1/object/public/attachments/LEV-0850/LEV-0850-ATT-1.jpg' }]
-                : [],
-              error: null
+      if (table === 'attachments') {
+        return {
+          select: () => ({
+            order: () => ({
+              range: async (from) => ({
+                data: from === 0
+                  ? [{ file_url: 'https://example.supabase.co/storage/v1/object/public/attachments/LEV-0850/LEV-0850-ATT-1.jpg' }]
+                  : [],
+                error: null
+              })
             })
           })
-        })
-      };
+        };
+      }
+      if (table === 'employee_discipline_records') {
+        return {
+          select: () => ({
+            not: () => ({
+              order: () => ({
+                range: async () => ({ data: [], error: null })
+              })
+            })
+          })
+        };
+      }
+      assert.fail(`Unexpected table ${table}`);
     },
     storage: {
       from: (bucket) => {
@@ -216,4 +229,112 @@ test('storage cleanup preserves files referenced by retained Nov-Dec attachments
   const res = await api.purgeAttachmentStorageBucket(api.STORAGE_PURGE_CONFIRMATION_TEXT);
   assert.deepEqual(plain(res), { deleted_files: 1, remaining_files: 1, retained_files: 1 });
   assert.deepEqual(plain(removedBatches), [['LEV-0010/LEV-0010-ATT-1.jpg']]);
+});
+
+test('storage cleanup preserves discipline attachments ONLY for Nov-Dec (and new year) and purges Jan-Oct ones', async () => {
+  const removedBatches = [];
+  const clearedIds = [];
+  const fixedNow = new Date('2026-12-23T09:00:00Z');
+  const state = {
+    '': [
+      { name: 'LEV-0005', id: null, metadata: null },
+      { name: 'discipline', id: null, metadata: null }
+    ],
+    'LEV-0005': [
+      { name: 'LEV-0005-ATT-1.jpg', id: 'f1', metadata: { size: 400 } }
+    ],
+    'discipline': [
+      { name: 'USER-010', id: null, metadata: null }
+    ],
+    'discipline/USER-010': [
+      { name: '2026-05-15_old_warn.pdf', id: 'f2', metadata: { size: 700 } },
+      { name: '2026-12-23_warn.pdf', id: 'f3', metadata: { size: 900 } }
+    ]
+  };
+
+  const api = apiFor({
+    from: (table) => {
+      if (table === 'attachments') {
+        return {
+          select: () => ({
+            order: () => ({
+              range: async () => ({ data: [], error: null })
+            })
+          })
+        };
+      }
+      if (table === 'employee_discipline_records') {
+        return {
+          select: () => ({
+            not: () => ({
+              order: () => ({
+                range: async (from) => ({
+                  data: from === 0
+                    ? [
+                        { id: 'd-old', record_date: '2026-05-15', attachment_url: 'https://example.supabase.co/storage/v1/object/public/attachments/discipline/USER-010/2026-05-15_old_warn.pdf' },
+                        { id: 'd-dec', record_date: '2026-12-23', attachment_url: 'https://example.supabase.co/storage/v1/object/public/attachments/discipline/USER-010/2026-12-23_warn.pdf' }
+                      ]
+                    : [],
+                  error: null
+                })
+              })
+            })
+          }),
+          update: (payload) => ({
+            in: async (col, ids) => {
+              assert.equal(col, 'id');
+              assert.deepEqual(plain(payload), { attachment_url: null, attachment_name: null });
+              clearedIds.push(...ids);
+              return { error: null };
+            }
+          })
+        };
+      }
+      assert.fail(`Unexpected table ${table}`);
+    },
+    storage: {
+      from: (bucket) => {
+        assert.equal(bucket, 'attachments');
+        return {
+          list: async (prefix) => ({ data: state[prefix] || [], error: null }),
+          remove: async (paths) => {
+            removedBatches.push([...paths]);
+            for (const p of paths) {
+              const idx = p.lastIndexOf('/');
+              const dir = idx === -1 ? '' : p.slice(0, idx);
+              const file = idx === -1 ? p : p.slice(idx + 1);
+              state[dir] = (state[dir] || []).filter((item) => item.name !== file);
+            }
+            if ((state['LEV-0005'] || []).length === 0) {
+              state[''] = (state[''] || []).filter((item) => item.name !== 'LEV-0005');
+            }
+            return { data: paths.map((name) => ({ name })), error: null };
+          }
+        };
+      }
+    }
+  });
+
+  // Helper checks
+  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2026-10-31' }, fixedNow), false);
+  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2026-11-01' }, fixedNow), true);
+  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2026-12-23' }, fixedNow), true);
+  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2027-01-02' }, fixedNow), true);
+
+  const summary = await api.getAttachmentStorageSummary(fixedNow);
+  assert.equal(summary.total_files, 3);
+  assert.equal(summary.retained_files, 1);
+  assert.equal(summary.orphan_files, 2);
+  assert.deepEqual(plain(summary.orphan_paths), [
+    'LEV-0005/LEV-0005-ATT-1.jpg',
+    'discipline/USER-010/2026-05-15_old_warn.pdf'
+  ]);
+
+  const res = await api.purgeAttachmentStorageBucket(api.STORAGE_PURGE_CONFIRMATION_TEXT, fixedNow);
+  assert.deepEqual(plain(res), { deleted_files: 2, remaining_files: 1, retained_files: 1 });
+  assert.deepEqual(plain(removedBatches), [[
+    'LEV-0005/LEV-0005-ATT-1.jpg',
+    'discipline/USER-010/2026-05-15_old_warn.pdf'
+  ]]);
+  assert.deepEqual(plain(clearedIds), ['d-old']);
 });

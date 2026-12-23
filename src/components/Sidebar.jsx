@@ -1,4 +1,4 @@
-import { Home, CheckSquare, Calendar, Users, Settings, FileText, PlusCircle, LogOut, ShieldCheck, X } from 'lucide-react';
+import { Home, CheckSquare, Calendar, Users, FileWarning, Settings, FileText, ClipboardList, PlusCircle, LogOut, ShieldCheck, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 export default function Sidebar({ activeTab, setActiveTab, currentUser, setCurrentUser, pendingCount, onOpenLeaveModal, permissions, isMobileMenuOpen, setIsMobileMenuOpen }) {
@@ -39,6 +39,14 @@ export default function Sidebar({ activeTab, setActiveTab, currentUser, setCurre
       show: checkPermission('sidebarManu6')
     },
     { 
+      id: 'discipline', 
+      label: 'บันทึกมาสาย & ใบเตือน', 
+      icon: FileWarning,
+      show: permissions?.some(p => p.MenuItems === 'sidebarManu15')
+        ? checkPermission('sidebarManu15')
+        : currentUser?.role === 'SuperAdmin'
+    },
+    { 
       id: 'settings', 
       label: 'ตั้งค่าระบบ', 
       icon: Settings,
@@ -52,9 +60,17 @@ export default function Sidebar({ activeTab, setActiveTab, currentUser, setCurre
     },
     { 
       id: 'report', 
-      label: 'รายงาน', 
+      label: 'รายงานการลา', 
       icon: FileText,
       show: checkPermission('sidebarManu5')
+    },
+    { 
+      id: 'discipline-report', 
+      label: 'รายงานขาด มาสาย ใบเตือน', 
+      icon: ClipboardList,
+      show: permissions?.some(p => p.MenuItems === 'sidebarManu16')
+        ? checkPermission('sidebarManu16')
+        : (currentUser?.role === 'SuperAdmin' || currentUser?.role === 'Admin')
     },
   ];
 

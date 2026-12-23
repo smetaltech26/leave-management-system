@@ -752,23 +752,80 @@ export const extractAttachmentStoragePath = (fileUrl) => {
   }
 };
 
-export const listRetainedAttachmentStoragePaths = async () => {
+const getBangkokYearMonth = (now = new Date()) => {
+  const dateObj = now instanceof Date ? now : new Date(now);
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Bangkok',
+      year: 'numeric',
+      month: '2-digit'
+    }).formatToParts(dateObj);
+    const year = Number(parts.find((p) => p.type === 'year')?.value);
+    const month = Number(parts.find((p) => p.type === 'month')?.value);
+    if (Number.isFinite(year) && Number.isFinite(month)) return { year, month };
+  } catch {
+    // Fallback below
+  }
+  const shifted = new Date(dateObj.getTime() + 7 * 60 * 60 * 1000);
+  return { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1 };
+};
+
+export const isRetainedDisciplineAttachmentRecord = (record, now = new Date()) => {
+  const rawDate = typeof record?.record_date === 'string' ? record.record_date.trim().split('T')[0] : '';
+  const match = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+
+  let year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year > 2400) year -= 543;
+  const normalized = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+  if (month === 11 || month === 12) return true;
+
+  const { year: nowYear, month: nowMonth } = getBangkokYearMonth(now);
+  const targetYear = nowMonth >= 11 ? nowYear + 1 : nowYear;
+  return normalized >= `${targetYear}-01-01`;
+};
+
+const fetchDisciplineAttachmentRows = async () => {
+  if (typeof supabase?.from !== 'function') return [];
+  return fetchAllRows(() =>
+    supabase
+      .from('employee_discipline_records')
+      .select('id, record_date, attachment_url')
+      .not('attachment_url', 'is', null)
+      .order('id', { ascending: true })
+  );
+};
+
+export const listRetainedAttachmentStoragePaths = async (now = new Date()) => {
   if (typeof supabase?.from !== 'function') return new Set();
-  const rows = await fetchAllRows(() =>
+  const retained = new Set();
+
+  const leaveAttachmentRows = await fetchAllRows(() =>
     supabase.from('attachments').select('file_url').order('id', { ascending: true })
   );
-  const retained = new Set();
-  for (const row of rows) {
+  for (const row of leaveAttachmentRows) {
     const p = extractAttachmentStoragePath(row?.file_url);
     if (p) retained.add(p);
   }
+
+  // Retain discipline attachments ONLY for Nov-Dec (and new-year >= targetYear-01-01), matching leave reset rules.
+  const disciplineAttachmentRows = await fetchDisciplineAttachmentRows();
+  for (const row of disciplineAttachmentRows) {
+    if (!isRetainedDisciplineAttachmentRecord(row, now)) continue;
+    const p = extractAttachmentStoragePath(row?.attachment_url);
+    if (p) retained.add(p);
+  }
+
   return retained;
 };
 
-export const getAttachmentStorageSummary = async () => {
+export const getAttachmentStorageSummary = async (now = new Date()) => {
   const [allPaths, retainedSet] = await Promise.all([
     listAllAttachmentStorageFiles(),
-    listRetainedAttachmentStoragePaths()
+    listRetainedAttachmentStoragePaths(now)
   ]);
   const orphanPaths = allPaths.filter((p) => !retainedSet.has(p));
   const retainedCount = allPaths.length - orphanPaths.length;
@@ -780,14 +837,15 @@ export const getAttachmentStorageSummary = async () => {
   };
 };
 
-export const purgeAttachmentStorageBucket = async (confirmationText) => {
+export const purgeAttachmentStorageBucket = async (confirmationText, now = new Date()) => {
   if (confirmationText !== STORAGE_PURGE_CONFIRMATION_TEXT) {
     throw new Error('คำยืนยันไม่ถูกต้อง กรุณาพิมพ์ข้อความยืนยันให้ตรงทุกตัวอักษร');
   }
 
-  const [allPaths, retainedSet] = await Promise.all([
+  const [allPaths, retainedSet, disciplineRows] = await Promise.all([
     listAllAttachmentStorageFiles(),
-    listRetainedAttachmentStoragePaths()
+    listRetainedAttachmentStoragePaths(now),
+    fetchDisciplineAttachmentRows()
   ]);
   const targetPaths = allPaths.filter((p) => !retainedSet.has(p));
   const retainedCount = allPaths.length - targetPaths.length;
@@ -818,8 +876,197 @@ export const purgeAttachmentStorageBucket = async (confirmationText) => {
     throw new Error('ไม่สามารถลบไฟล์ใน Storage Bucket ได้ (สิทธิ์ RLS ยังไม่อนุญาต) กรุณารัน SQL Migration เพิ่มสิทธิ์ลบสำหรับ SuperAdmin ก่อน');
   }
 
+  // Clear attachment links on old (Jan-Oct) discipline records whose files were purged, keeping history & scores intact.
+  const remainingSet = new Set(remainingAll);
+  const targetPathSet = new Set(targetPaths);
+  const purgedRecordIds = (disciplineRows || [])
+    .filter((row) => {
+      if (isRetainedDisciplineAttachmentRecord(row, now)) return false;
+      const p = extractAttachmentStoragePath(row?.attachment_url);
+      return Boolean(p && targetPathSet.has(p) && !remainingSet.has(p));
+    })
+    .map((row) => row.id)
+    .filter(Boolean);
+
+  if (purgedRecordIds.length > 0 && typeof supabase?.from === 'function') {
+    const table = supabase.from('employee_discipline_records');
+    if (typeof table?.update === 'function') {
+      const { error: clearErr } = await table
+        .update({ attachment_url: null, attachment_name: null })
+        .in('id', purgedRecordIds);
+      if (clearErr) {
+        console.warn('Could not clear purged discipline attachment links:', clearErr);
+      }
+    }
+  }
+
   const deletedCount = Math.max(0, targetPaths.length - remainingOrphans.length);
   return retainedCount > 0
     ? { deleted_files: deletedCount, remaining_files: remainingAll.length, retained_files: retainedCount }
     : { deleted_files: deletedCount, remaining_files: remainingAll.length };
+};
+
+// ==========================================
+// 11. Employee Discipline Records (มาสาย / ใบเตือน / พักงาน)
+// ==========================================
+const VALID_DISCIPLINE_TYPES = new Set(['late', 'absent', 'verbal_warning', 'written_warning', 'suspension']);
+const DISCIPLINE_ATTACHMENT_TYPES = new Set(['verbal_warning', 'written_warning', 'suspension']);
+const MAX_DISCIPLINE_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+export const uploadDisciplineAttachment = async (userId, recordDate, file) => {
+  const cleanUserId = typeof userId === 'string' ? userId.trim() : '';
+  if (!cleanUserId) {
+    throw new Error('ไม่พบรหัสพนักงานสำหรับอัปโหลดไฟล์แนบ');
+  }
+  if (!file) {
+    throw new Error('ไม่พบไฟล์ที่ต้องการอัปโหลด');
+  }
+  if (file.size > MAX_DISCIPLINE_ATTACHMENT_BYTES) {
+    throw new Error('ขนาดไฟล์ต้องไม่เกิน 10 MB');
+  }
+  const fileName = typeof file.name === 'string' ? file.name.trim() : 'document';
+  const fileType = (file.type || '').toLowerCase();
+  const lowerName = fileName.toLowerCase();
+  const isImage = fileType.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|bmp|heic)$/i.test(lowerName);
+  const isPdf = fileType.includes('pdf') || lowerName.endsWith('.pdf');
+  if (!isImage && !isPdf) {
+    throw new Error('รองรับเฉพาะไฟล์รูปภาพ (JPG, PNG, WebP) หรือไฟล์ PDF เท่านั้น');
+  }
+
+  const cleanDate = validateIsoDate(recordDate, 'วันที่');
+  const rawExt = fileName.includes('.') ? fileName.split('.').pop() : (isPdf ? 'pdf' : 'jpg');
+  const safeExt = (rawExt || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
+  const safeUserId = cleanUserId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const randomSuffix = Math.random().toString(36).slice(2, 8);
+  const filePath = `discipline/${safeUserId}/${cleanDate}_${Date.now()}_${randomSuffix}.${safeExt}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(ATTACHMENTS_BUCKET)
+    .upload(filePath, file, {
+      cacheControl: '3600',
+      upsert: true
+    });
+  if (uploadError) throw uploadError;
+
+  const { data } = supabase.storage.from(ATTACHMENTS_BUCKET).getPublicUrl(filePath);
+  if (!data?.publicUrl) {
+    throw new Error('ไม่สามารถสร้างลิงก์เอกสารแนบได้');
+  }
+  return {
+    attachment_url: data.publicUrl,
+    attachment_name: fileName
+  };
+};
+
+const validateIsoDate = (value, label = 'วันที่') => {
+  const clean = typeof value === 'string' ? value.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    throw new Error(`กรุณาระบุ${label}ให้ถูกต้อง`);
+  }
+  const parsed = new Date(`${clean}T00:00:00Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== clean) {
+    throw new Error(`กรุณาระบุ${label}ให้ถูกต้อง`);
+  }
+  return clean;
+};
+
+const normalizeDisciplinePayload = (payload = {}, { requireUserId = true } = {}) => {
+  const user_id = typeof payload.user_id === 'string' ? payload.user_id.trim() : '';
+  if (requireUserId && !user_id) {
+    throw new Error('ไม่พบรหัสพนักงานที่ต้องการบันทึก');
+  }
+  const record_type = typeof payload.record_type === 'string' ? payload.record_type.trim() : '';
+  if (!VALID_DISCIPLINE_TYPES.has(record_type)) {
+    throw new Error('ประเภทรายการไม่ถูกต้อง');
+  }
+  const record_date = validateIsoDate(payload.record_date, 'วันที่');
+
+  let late_time = null;
+  if (record_type === 'late') {
+    const rawTime = typeof payload.late_time === 'string' ? payload.late_time.trim() : '';
+    if (!/^\d{2}:\d{2}(:\d{2})?$/.test(rawTime)) {
+      throw new Error('กรุณาระบุเวลาที่มาสายให้ถูกต้อง (เช่น 08:15)');
+    }
+    late_time = rawTime.length === 5 ? `${rawTime}:00` : rawTime;
+  }
+
+  let end_date = null;
+  if ((record_type === 'suspension' || record_type === 'absent') && payload.end_date) {
+    const endLabel = record_type === 'absent' ? 'วันที่สิ้นสุดขาดงาน' : 'วันที่สิ้นสุดพักงาน';
+    end_date = validateIsoDate(payload.end_date, endLabel);
+    if (end_date < record_date) {
+      throw new Error(`${endLabel}ต้องไม่น้อยกว่าวันที่เริ่มต้น`);
+    }
+  }
+
+  const note = typeof payload.note === 'string' ? payload.note.trim() : '';
+  if (!note) {
+    throw new Error('กรุณาระบุรายละเอียด / เหตุผล หรือสาเหตุ');
+  }
+  const allowAttachment = DISCIPLINE_ATTACHMENT_TYPES.has(record_type);
+  const attachment_url = allowAttachment && typeof payload.attachment_url === 'string' && payload.attachment_url.trim()
+    ? payload.attachment_url.trim()
+    : null;
+  const attachment_name = attachment_url && typeof payload.attachment_name === 'string' && payload.attachment_name.trim()
+    ? payload.attachment_name.trim()
+    : null;
+  const result = {
+    record_type,
+    record_date,
+    late_time,
+    end_date,
+    note,
+    attachment_url,
+    attachment_name
+  };
+  if (requireUserId) {
+    result.user_id = user_id;
+    if (payload.created_by) result.created_by = payload.created_by;
+  }
+  return result;
+};
+
+export const fetchAllDisciplineRecords = async () => fetchAllRows(() =>
+  supabase
+    .from('employee_discipline_records')
+    .select('*')
+    .order('record_date', { ascending: false })
+    .order('created_at', { ascending: false })
+);
+
+export const createDisciplineRecord = async (payload) => {
+  const normalized = normalizeDisciplinePayload(payload, { requireUserId: true });
+  const { data, error } = await supabase
+    .from('employee_discipline_records')
+    .insert([normalized])
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data;
+};
+
+export const updateDisciplineRecord = async (id, payload) => {
+  if (!id) throw new Error('ไม่พบรหัสรายการที่ต้องการแก้ไข');
+  const normalized = normalizeDisciplinePayload(payload, { requireUserId: false });
+  const { data, error } = await supabase
+    .from('employee_discipline_records')
+    .update(normalized)
+    .eq('id', id)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data;
+};
+
+export const deleteDisciplineRecord = async (id) => {
+  if (!id) throw new Error('ไม่พบรหัสรายการที่ต้องการลบ');
+  // Require a returned row so an RLS-filtered no-op delete never looks successful.
+  const { data, error } = await supabase
+    .from('employee_discipline_records')
+    .delete()
+    .eq('id', id)
+    .select('id')
+    .single();
+  if (error) throw error;
+  return data;
 };

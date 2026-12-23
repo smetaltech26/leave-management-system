@@ -168,13 +168,13 @@ export default function SettingsPage({
       setIsStorageModalOpen(false);
       setStorageInput('');
       const retainedNote = result.retained_files > 0
-        ? `\n• เก็บรักษาไฟล์แนบของใบลา พ.ย.–ธ.ค. ไว้: ${result.retained_files.toLocaleString()} ไฟล์`
+        ? `\n• เก็บรักษาไฟล์แนบเดือน พ.ย.–ธ.ค. (ใบลา & ใบเตือน/พักงาน): ${result.retained_files.toLocaleString()} ไฟล์`
         : '';
       await showAlert(
         `ดำเนินการลบไฟล์เก่าใน Storage Bucket (attachments) เสร็จสิ้น\n\n` +
-        `• ลบไฟล์เก่าที่ไม่มีใบลาอ้างอิงแล้ว: ${result.deleted_files.toLocaleString()} ไฟล์${retainedNote}\n` +
+        `• ลบไฟล์เก่า (ไม่มีใบลาอ้างอิง & ใบเตือน/พักงาน ม.ค.–ต.ค.) แล้ว: ${result.deleted_files.toLocaleString()} ไฟล์${retainedNote}\n` +
         `• ไฟล์คงเหลือใน Bucket: ${result.remaining_files.toLocaleString()} ไฟล์\n\n` +
-        `รูปโปรไฟล์พนักงานใน Bucket (avatars) และไฟล์แนบของใบลา พ.ย.–ธ.ค. ไม่ได้รับผลกระทบ`,
+        `รูปโปรไฟล์พนักงานใน Bucket (avatars) และเอกสารแนบเดือน พ.ย.–ธ.ค. ไม่ได้รับผลกระทบ`,
         {
           type: 'success',
           title: 'จัดการไฟล์ Storage Bucket เสร็จสิ้น'
@@ -384,7 +384,14 @@ export default function SettingsPage({
                     <div className="flex items-start gap-2 pt-1 text-[11px] text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>
-                        <strong>เก็บรักษาไว้:</strong> ใบลาเดือน พ.ย.–ธ.ค. ของทุกปี (ไม่นับในโควต้าปีใหม่), พนักงาน, หน่วยงาน, แผนก, ประเภทการลา, สิทธิ์โควต้าสูงสุด (เริ่มใช้ไป = 0 วันที่ 1 ม.ค.), วันหยุดประจำปี และสิทธิ์การใช้งานระบบทั้งหมด
+                        <strong>เก็บรักษาไว้:</strong> ใบลาเดือน พ.ย.–ธ.ค. ของทุกปี (ไม่นับในโควต้าปีใหม่), บันทึกมาสาย/ใบเตือน/พักงานทั้งหมด, พนักงาน, หน่วยงาน, แผนก, ประเภทการลา, สิทธิ์โควต้าสูงสุด (เริ่มใช้ไป = 0 วันที่ 1 ม.ค.), วันหยุดประจำปี และสิทธิ์การใช้งานระบบทั้งหมด
+                      </span>
+                    </div>
+
+                    <div className="rounded-xl p-3 bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/90 dark:border-amber-800/50 flex items-start gap-2 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      <span>
+                        <strong>หมายเหตุสำคัญ (ระบบคะแนนขาด ลา มาสาย และใบเตือน):</strong> ระบบยังคงนับใบลาช่วง <strong>21 พ.ย. – 31 ธ.ค.</strong> แม้จะผ่านการกดรีเซ็ตขึ้นปีใหม่แล้วก็ตาม เพื่อให้การคำนวณคะแนนประเมินรอบ <strong>21 พ.ย. – 20 พ.ย.</strong> ครบถ้วนไม่ตกหล่น และข้อมูลบันทึกมาสาย/ใบเตือน/พักงานทั้งหมดจะยังคงถูกเก็บรักษาไว้ครบถ้วน
                       </span>
                     </div>
                   </div>
@@ -415,7 +422,7 @@ export default function SettingsPage({
                       <span>2. ลบไฟล์เอกสารแนบเก่าใน Storage Bucket (attachments)</span>
                     </h4>
                     <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                      ล้างเฉพาะไฟล์รูปภาพ/ใบรับรองแพทย์ของใบลาที่ถูกลบไปแล้วออกจาก Supabase Storage Bucket <code className="font-mono text-orange-600 dark:text-orange-400">attachments</code> โดย <strong>จะเก็บรักษาไฟล์แนบของใบลาเดือน พ.ย.–ธ.ค. ที่ยังอยู่ในระบบไว้ครบถ้วน</strong> (แนะนำให้กดหลังจากรีเซ็ตคำขอลาเรียบร้อยแล้ว)
+                      ล้างเฉพาะไฟล์รูปภาพ/ใบรับรองแพทย์ของใบลาที่ถูกลบไปแล้ว และ <strong>เอกสารแนบใบเตือน/พักงานช่วง ม.ค.–ต.ค.</strong> ออกจาก Supabase Storage Bucket <code className="font-mono text-orange-600 dark:text-orange-400">attachments</code> โดย <strong>จะเก็บรักษาไฟล์แนบใบลา และเอกสารแนบใบเตือน/พักงานเฉพาะเดือน พ.ย.–ธ.ค. ไว้ครบถ้วน</strong> (ประวัติและคะแนนใบเตือน/พักงานยังคงอยู่ครบ แนะนำให้กดหลังจากรีเซ็ตคำขอลาเรียบร้อยแล้ว)
                     </p>
 
                     <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -466,7 +473,7 @@ export default function SettingsPage({
                     <div className="flex items-start gap-2 pt-1 text-[11px] text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>
-                        <strong>ปลอดภัยต่อรูปพนักงานและใบลา พ.ย.–ธ.ค.:</strong> ลบเฉพาะไฟล์เก่าที่ไม่มีใบลาอ้างอิงแล้วใน Bucket <code className="font-mono">attachments</code> เท่านั้น ไม่แตะไฟล์ของใบลาที่เก็บไว้และไม่แตะ Bucket <code className="font-mono">avatars</code>
+                        <strong>ปลอดภัยต่อรูปพนักงานและเอกสารแนบเดือน พ.ย.–ธ.ค.:</strong> ลบเฉพาะไฟล์เก่าที่ไม่มีใบลาอ้างอิงและเอกสารแนบใบเตือน/พักงานช่วง ม.ค.–ต.ค. เท่านั้น ไม่แตะไฟล์แนบเดือน พ.ย.–ธ.ค. และไม่แตะ Bucket <code className="font-mono">avatars</code>
                       </span>
                     </div>
                   </div>
@@ -557,8 +564,9 @@ export default function SettingsPage({
                 </p>
               </div>
 
-              <div className="rounded-xl p-3.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 text-xs text-emerald-800 dark:text-emerald-200 space-y-1">
+              <div className="rounded-xl p-3.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 text-xs text-emerald-800 dark:text-emerald-200 space-y-1.5">
                 <p><strong>เก็บรักษาไว้ (ไม่ลบ):</strong> ใบลาเดือน <strong>พฤศจิกายน–ธันวาคม</strong> จำนวน <strong>{requestStats.retainedRequestsCount.toLocaleString()} รายการ</strong> (เติมปีนำหน้าเลขที่คำขอและไม่นำมาคิดโควต้าปีใหม่)</p>
+                <p><strong>คะแนนประเมินรอบ 21 พ.ย. – 20 พ.ย.:</strong> ยังคงนับใบลาช่วง <strong>21 พ.ย. – 31 ธ.ค.</strong> ต่อเนื่องแม้หลังรีเซ็ตขึ้นปีใหม่ เพื่อให้คะแนนครบถ้วนไม่ตกหล่น และไม่ลบข้อมูลบันทึกมาสาย/ใบเตือน/พักงาน</p>
                 <p><strong>ไม่แตะต้อง:</strong> ข้อมูลพนักงาน, หน่วยงาน, แผนก, ประเภทการลา, สิทธิ์โควต้าสูงสุด, วันหยุดประจำปี และสิทธิ์การใช้งานระบบ</p>
               </div>
 
@@ -682,12 +690,13 @@ export default function SettingsPage({
                   <strong>{storageSummary !== null ? `${storageSummary.orphan_files.toLocaleString()} ไฟล์` : 'ทั้งหมดที่ไม่มีใบลาอ้างอิง'}</strong>
                 </p>
                 <p>
-                  ไฟล์แนบที่ยังผูกอยู่กับใบลาในระบบ (เช่น ใบลา พ.ย.–ธ.ค. ที่เก็บไว้ {storageSummary !== null ? `${storageSummary.retained_files.toLocaleString()} ไฟล์` : ''}) จะถูก <strong>เก็บรักษาไว้โดยไม่ถูกลบ</strong>
+                  ไฟล์แนบเดือน <strong>พ.ย.–ธ.ค.</strong> (ทั้งใบลาและเอกสารแนบเตือนด้วยวาจา / ลายลักษณ์อักษร / พักงาน){' '}
+                  {storageSummary !== null ? `จำนวนรวม ${storageSummary.retained_files.toLocaleString()} ไฟล์ ` : ''}จะถูก <strong>เก็บรักษาไว้โดยไม่ถูกลบ</strong> (ส่วนเอกสารแนบใบเตือน/พักงานช่วง ม.ค.–ต.ค. จะถูกลบเฉพาะไฟล์แนบ โดยประวัติและคะแนนยังอยู่ครบ)
                 </p>
               </div>
 
               <div className="rounded-xl p-3.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 text-xs text-emerald-800 dark:text-emerald-200">
-                <strong>ปลอดภัย:</strong> รูปโปรไฟล์พนักงานใน Bucket <code className="font-mono">avatars</code> และไฟล์ของใบลาที่ยังคงอยู่ในระบบจะไม่ถูกลบ
+                <strong>ปลอดภัย:</strong> รูปโปรไฟล์พนักงานใน Bucket <code className="font-mono">avatars</code>, ไฟล์แนบใบลา และเอกสารแนบใบเตือน/พักงานเดือน พ.ย.–ธ.ค. จะไม่ถูกลบ
               </div>
 
               <div className="space-y-2">

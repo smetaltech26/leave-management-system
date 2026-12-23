@@ -2,16 +2,16 @@
 
 > **โปรเจกต์:** Leave Management System (LMS — `smetaltech26/leave-management-system`)  
 > **จัดทำโดย:** แอ๊น (Antigravity AI Assistant) ร่วมกับ พี่ต้น (P'Ton)  
-> **สถานะ:** **บันทึกโค้ดลง Git Local แล้ว / ติดตั้ง SQL Migrations ครบ 4 ไฟล์บน Supabase แล้ว / ยังไม่ได้ Push และยังไม่ได้ Deploy GitHub Pages**
+> **สถานะ:** **บันทึกโค้ดลง Git Local แล้ว / ติดตั้ง SQL Migrations ครบ 5 ไฟล์บน Supabase แล้ว / ยังไม่ได้ Push และยังไม่ได้ Deploy GitHub Pages**
 
 ---
 
 ## 1. สภาพแวดล้อม & สถานะล่าสุด
 
-- **Local Branch:** `main` (Commit บันทึกงานวันที่ 23 ธ.ค. 2026 — **ยังไม่ push ขึ้น `origin/main` และยังไม่รัน `npm run deploy`**)
+- **Local Branch:** `main` (Commits: `952880e`, `a5fda72`, `dda909d` — **ยังไม่ push ขึ้น `origin/main` และยังไม่รัน `npm run deploy`**)
 - **Supabase Project:** `jkndpfqefprfrnftqqxs`
-- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-CDAbzQm4.js` (`5.06s`)
-- **Automated Tests ล่าสุด:** **37/37 passed**
+- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-BZDacfI8.js` (`4.69s`)
+- **Automated Tests ล่าสุด:** **38/38 passed**
 - **⚠️ ข้อควรจำก่อน Deploy Production:** ลบรายการทดสอบที่สร้างไว้ระหว่างลองบน `localhost` (เช่น รายการทดสอบของ `USER-002` ในตาราง `public.employee_discipline_records`) ออกก่อนใช้งานจริง
 
 ---
@@ -24,6 +24,7 @@
 | `supabase/migrations/20261223_add_absent_discipline_type.sql` | ขยาย `record_type` CHECK constraint เป็น `('late', 'absent', 'verbal_warning', 'written_warning', 'suspension')` | ติดตั้งแล้ว + ยืนยัน constraint แล้ว |
 | `supabase/migrations/20261223_discipline_attachments.sql` | เพิ่มคอลัมน์ `attachment_url TEXT NULL`, `attachment_name TEXT NULL` | ติดตั้งแล้ว + ยืนยันคอลัมน์แล้ว |
 | `supabase/migrations/20261223_discipline_report_permission.sql` | เปลี่ยนชื่อ `sidebarManu5` เป็น `รายงานการลา` และเพิ่ม `sidebarManu16` (`รายงานขาด มาสาย ใบเตือน`: `SuperAdmin`/`Admin` เปิดเริ่มต้น) | ติดตั้งแล้ว + ยืนยันข้อมูลแล้ว |
+| `supabase/migrations/20261223_discipline_day_period.sql` | เพิ่มคอลัมน์ `day_period TEXT NOT NULL DEFAULT 'Full' CHECK (day_period IN ('Full', 'Morning', 'Afternoon'))` รองรับขาดงานครึ่งวันเช้า/บ่าย | ติดตั้งแล้ว + ยืนยันคอลัมน์แล้ว |
 
 ---
 
@@ -68,6 +69,10 @@
   - Export Excel 2 ชีต (`รายงานขาด มาสาย ใบเตือน` + `สรุปขาด มาสาย ใบเตือน`)
 - **จัดกึ่งกลางทุกเซลล์:** เพิ่ม `buildCenteredXlsxBytes()` / `downloadCenteredWorkbook()` ใน `src/lib/reportExport.js` ใช้ `XLSX.CFB` จัด `horizontal="center" vertical="center"` ทุกเซลล์ + หัวตารางตัวหนา ใช้ร่วมกันทั้ง **รายงานการลา** และ **รายงานขาด มาสาย ใบเตือน**
 
+### 3.5 การปรับปรุงเพิ่มเติมช่วงค่ำ (23 ธ.ค. 2026)
+- **ขยายรูปโปรไฟล์ & Modal รายละเอียดในรายงานขาด มาสาย ใบเตือน (`a5fda72`):** ขยายกรอบเป็น `max-w-2xl rounded-[2rem]` รูปแบบ 2 คอลัมน์เหมือน `LeaveDetailsModal.jsx`, รูปโปรไฟล์วงกลมใหญ่ (`w-24 h-24 sm:w-28 sm:h-28`) และแสดงรูปตัวอย่างเอกสารแนบขนาดใหญ่คลิกเปิดแท็บใหม่ได้
+- **ระบุช่วงเวลาเช้า/บ่ายสำหรับ `ขาดงาน 0.5 วัน` (`dda909d`):** รองรับทั้งรายการจากใบลาเดิม (เช่น `LEV-0740`) และรายการบันทึกใหม่ใน `DisciplineRecordModal` (ปุ่มเลือก `ทั้งวัน (1 วัน)` / `ครึ่งวันเช้า (0.5)` / `ครึ่งวันบ่าย (0.5)`) คำนวณหัก `-0.5 คะแนน` และแสดง `(เช้า)` / `(บ่าย)` ครบทุกหน้าและใน Excel Export
+
 ---
 
 ## 4. รายการไฟล์ที่สร้างและแก้ไข
@@ -83,6 +88,7 @@
   - `supabase/migrations/20261223_add_absent_discipline_type.sql`
   - `supabase/migrations/20261223_discipline_attachments.sql`
   - `supabase/migrations/20261223_discipline_report_permission.sql`
+  - `supabase/migrations/20261223_discipline_day_period.sql`
   - `tests/attendance-score.test.cjs`
   - `HANDOVER_ATTENDANCE_SCORE_20261223.md`
 - **แก้ไข:**

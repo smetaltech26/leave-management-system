@@ -342,10 +342,13 @@
   - เปลี่ยนชื่อ `sidebarManu5` เป็น **`รายงานการลา`** และเพิ่ม `sidebarManu16` ชื่อ **`รายงานขาด มาสาย ใบเตือน`** (เปิดเริ่มต้นให้ `SuperAdmin` และ `Admin`) พร้อมค้นหา, กรองประเภท/ช่วงวันที่, ลบรายการที่เลือก (SuperAdmin เฉพาะรายการจากบันทึกใหม่), ดูรายละเอียด/ไฟล์แนบ และ Export Excel 2 ชีต
   - เพิ่ม `buildCenteredXlsxBytes()` / `downloadCenteredWorkbook()` ใช้ `XLSX.CFB` จัดข้อความกึ่งกลางทุกเซลล์ (`horizontal="center" vertical="center"`) และหัวตารางตัวหนาทั้ง 2 เมนูรายงานโดยไม่ติดตั้งแพ็กเกจเพิ่ม
 - **5. ฐานข้อมูล Migrations ที่ติดตั้งบน Supabase แล้ว & ผลทดสอบ:**
-  - `20261223_attendance_discipline_records.sql` (ตาราง + RLS + `sidebarManu15`), `20261223_add_absent_discipline_type.sql`, `20261223_discipline_attachments.sql`, `20261223_discipline_report_permission.sql` (`sidebarManu5`, `sidebarManu16`)
+  - `20261223_attendance_discipline_records.sql` (ตาราง + RLS + `sidebarManu15`), `20261223_add_absent_discipline_type.sql`, `20261223_discipline_attachments.sql`, `20261223_discipline_report_permission.sql` (`sidebarManu5`, `sidebarManu16`), `20261223_discipline_day_period.sql` (`day_period` รองรับครึ่งวันเช้า/บ่าย)
   - RLS Matrix Test (rollback ใน Transaction): ผ่านทุกสิทธิ์ (`SuperAdmin`, `Admin`, `User`/`Employee`, `anon`)
-  - Unit Tests (`attendance-score`, `sick-leave-and-user-quota`, `report-delete`, `annual-reset`, `holiday-persistence`): **37/37 passed** และ `npm run build` ผ่านสะอาด (`index-CDAbzQm4.js`)
+  - Unit Tests (`attendance-score`, `sick-leave-and-user-quota`, `report-delete`, `annual-reset`, `holiday-persistence`): **38/38 passed** และ `npm run build` ผ่านสะอาด (`index-BZDacfI8.js`)
   - รายละเอียดส่งต่ออยู่ใน `HANDOVER_ATTENDANCE_SCORE_20261223.md`
+- **6. ปรับปรุงเพิ่มเติมช่วงค่ำ (23 ธ.ค. 2026 — Commit `a5fda72`, `dda909d`):**
+  - **Modal รายละเอียดในรายงานขาด มาสาย ใบเตือน (`a5fda72`):** ขยายกรอบเป็น `max-w-2xl rounded-[2rem]` และขยายรูปโปรไฟล์พนักงานวงกลมใหญ่ (`w-24 h-24 sm:w-28 sm:h-28`) รูปแบบ 2 คอลัมน์เหมือน `LeaveDetailsModal.jsx` พร้อมแสดงรูปตัวอย่างเอกสารแนบขนาดใหญ่ (คลิกเปิดแท็บใหม่ได้)
+  - **ขาดงาน 0.5 วัน เช้า/บ่าย (`dda909d`):** เพิ่มคอลัมน์ `day_period` (`Full`/`Morning`/`Afternoon`) ใน `employee_discipline_records`, เพิ่มปุ่มเลือกทั้งวัน/ครึ่งวันเช้า/ครึ่งวันบ่ายในแท็บขาดงานวันเดียว, คำนวณ `-0.5 คะแนน` และแสดง `(เช้า)` / `(บ่าย)` ครบทั้งหน้าตาราง/การ์ด/Modal รายละเอียด/ประวัติหน้าแรก และ Excel Export (รองรับทั้งรายการบันทึกใหม่และใบลาเดิมอย่าง `LEV-0740`)
 
 ## 🔮 4. แผนงานและพิมพ์เขียวการปรับปรุงในอนาคต (Future Roadmap & Notification Blueprint)
 

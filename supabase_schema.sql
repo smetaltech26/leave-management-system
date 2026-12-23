@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS public.employee_discipline_records (
     record_date DATE NOT NULL,
     late_time TIME NULL,
     end_date DATE NULL,
+    day_period TEXT NOT NULL DEFAULT 'Full' CHECK (day_period IN ('Full', 'Morning', 'Afternoon')),
     note TEXT NOT NULL DEFAULT '',
     attachment_url TEXT NULL,
     attachment_name TEXT NULL,

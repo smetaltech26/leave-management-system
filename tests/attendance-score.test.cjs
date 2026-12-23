@@ -391,3 +391,35 @@ test('buildCenteredXlsxBytes centers all header and body cells across multiple s
     assert.ok(/<row r="2"[^>]*>[\s\S]*?s="1"/.test(xml));
   }
 });
+
+test('half-day morning/afternoon absent records deduct 0.5 and show period label across report and export', async () => {
+  const utils = await loadEsm('src/lib/attendanceScoreUtils.js');
+  const exp = await loadEsm('src/lib/disciplineReportExport.js');
+  const cycle = utils.buildScoreCycle(2025); // covers Sep 2026
+  const users = [{ id: 'U9', fullname: 'ธีรพงษ์ ทดสอบ', employee_id: '296', agency_id: 'A1', department_id: 'D1' }];
+
+  const requests = [
+    { id: 'LEV-0740', user_id: 'U9', leave_type: 'ขาดงาน', date_start: '2026-09-15', date_end: '2026-09-15', leave_duration: 0.5, leave_period: 'Morning', status: 'Approved', description: 'ครึ่งเช้า' }
+  ];
+  const disciplineRecords = [
+    { id: 'd-pm', user_id: 'U9', record_type: 'absent', record_date: '2026-09-22', day_period: 'Afternoon', note: 'ครึ่งบ่าย' }
+  ];
+
+  const score = utils.calculateAttendanceScore({ userId: 'U9', requests, disciplineRecords, cycle });
+  assert.equal(score.breakdown.absent.disciplineDays, 0.5);
+  assert.equal(score.breakdown.absent.leaveOnlyDays, 0.5);
+  assert.equal(score.breakdown.absent.days, 1);
+  assert.equal(score.breakdown.absent.deduction, 1);
+  assert.equal(score.finalScore, 99);
+
+  const unified = exp.buildUnifiedDisciplineReportRows({ disciplineRecords, requests });
+  const leaveRow = unified.find((r) => r.recordId === 'LEV-0740');
+  const discRow = unified.find((r) => r.recordId === 'd-pm');
+  assert.equal(leaveRow.periodLabel, 'เช้า');
+  assert.equal(discRow.periodLabel, 'บ่าย');
+  assert.equal(discRow.quantity, 0.5);
+
+  const detail = exp.buildDisciplineExportDetailRows(unified, users, [], []);
+  assert.equal(detail.find((r) => r['แหล่งข้อมูล'] === 'ใบลา (LEV-0740)')['จำนวน'], '0.5 วัน (เช้า)');
+  assert.equal(detail.find((r) => r['แหล่งข้อมูล'] === 'บันทึกมาสาย & ใบเตือน')['จำนวน'], '0.5 วันทำงาน (บ่าย)');
+});

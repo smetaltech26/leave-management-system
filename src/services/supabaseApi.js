@@ -999,6 +999,12 @@ const normalizeDisciplinePayload = (payload = {}, { requireUserId = true } = {})
     }
   }
 
+  const isSingleDayAbsent = record_type === 'absent' && (!end_date || end_date === record_date);
+  const rawPeriod = typeof payload.day_period === 'string' ? payload.day_period.trim() : 'Full';
+  const day_period = isSingleDayAbsent && (rawPeriod === 'Morning' || rawPeriod === 'Afternoon')
+    ? rawPeriod
+    : 'Full';
+
   const note = typeof payload.note === 'string' ? payload.note.trim() : '';
   if (!note) {
     throw new Error('กรุณาระบุรายละเอียด / เหตุผล หรือสาเหตุ');
@@ -1015,6 +1021,7 @@ const normalizeDisciplinePayload = (payload = {}, { requireUserId = true } = {})
     record_date,
     late_time,
     end_date,
+    day_period,
     note,
     attachment_url,
     attachment_name

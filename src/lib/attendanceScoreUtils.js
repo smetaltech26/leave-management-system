@@ -386,6 +386,29 @@ export const formatLateTime = (timeStr) => {
   return timeStr.trim().slice(0, 5);
 };
 
+export const formatDayPeriodSuffix = (dayPeriod) => {
+  if (dayPeriod === 'Morning') return 'เช้า';
+  if (dayPeriod === 'Afternoon') return 'บ่าย';
+  return '';
+};
+
+/**
+ * คำนวณจำนวนวันขาดงานจากรายการ employee_discipline_records
+ * รองรับครึ่งวันเช้า/บ่าย (0.5 วัน) เมื่อเลือกวันเดียวที่เป็นวันทำงานจริง
+ */
+export const getDisciplineAbsentDays = (rec, holidays = []) => {
+  if (!rec) return 0;
+  const startDate = normalizeIsoDate(rec.record_date);
+  const endDate = normalizeIsoDate(rec.end_date) || startDate;
+  const info = calculateWorkingDaysInRange(startDate, endDate, holidays);
+  const workingDays = Math.max(0, Number(info.workingDays) || 0);
+  const isSingleDay = Boolean(startDate && startDate === endDate);
+  if (isSingleDay && workingDays === 1 && (rec.day_period === 'Morning' || rec.day_period === 'Afternoon')) {
+    return 0.5;
+  }
+  return workingDays;
+};
+
 /**
  * คำนวณคะแนนขาด ลา มาสาย และใบเตือนของพนักงานในรอบประเมินที่ระบุ
  * สำคัญ: ไม่ตัดใบลาที่ exclude_from_quota === true ออก เพื่อให้ใบลา 21 พ.ย.–31 ธ.ค.
@@ -466,11 +489,11 @@ export const calculateAttendanceScore = ({
   const writtenWarnings = cycleDisciplineRecords.filter((r) => r.record_type === 'written_warning');
   const disciplineSuspensions = cycleDisciplineRecords.filter((r) => r.record_type === 'suspension');
 
-  // Option A (ขาดงาน): นับขาดงานจากทั้งเมนูใหม่ (ตามวันทำงานจริง) และใบลา 'ขาดงาน' ที่ Approved โดยไม่หักซ้ำเมื่อวันที่ทับซ้อนกัน
-  const disciplineAbsentDays = disciplineAbsences.reduce((sum, rec) => {
-    const info = calculateWorkingDaysInRange(rec.record_date, rec.end_date || rec.record_date, holidays);
-    return sum + Math.max(0, Number(info.workingDays) || 0);
-  }, 0);
+  // Option A (ขาดงาน): นับขาดงานจากทั้งเมนูใหม่ (ตามวันทำงานจริง รองรับครึ่งวันเช้า/บ่าย) และใบลา 'ขาดงาน' ที่ Approved โดยไม่หักซ้ำเมื่อวันที่ทับซ้อนกัน
+  const disciplineAbsentDays = disciplineAbsences.reduce(
+    (sum, rec) => sum + getDisciplineAbsentDays(rec, holidays),
+    0
+  );
 
   const dedupedLeaveAbsences = leaveAbsences.filter((req) => {
     const reqStart = req.date_start;

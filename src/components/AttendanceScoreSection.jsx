@@ -23,7 +23,9 @@ import {
   formatCycleDateDMY,
   formatLateTime,
   getDisciplineTypeMeta,
-  calculateWorkingDaysInRange
+  calculateWorkingDaysInRange,
+  getDisciplineAbsentDays,
+  formatDayPeriodSuffix
 } from '../lib/attendanceScoreUtils';
 
 const SCORE_RING_RADIUS = 56;
@@ -397,7 +399,9 @@ export default function AttendanceScoreSection({
                       const rangeInfo = isAbsent || rec.record_type === 'suspension'
                         ? calculateWorkingDaysInRange(rec.record_date, rec.end_date || rec.record_date, holidays)
                         : null;
-                      const penaltyValue = isAbsent ? rangeInfo.workingDays * meta.penalty : meta.penalty;
+                      const absentDays = isAbsent ? getDisciplineAbsentDays(rec, holidays) : 0;
+                      const periodLabel = isAbsent ? formatDayPeriodSuffix(rec.day_period) : '';
+                      const penaltyValue = isAbsent ? absentDays * meta.penalty : meta.penalty;
                       return (
                         <div
                           key={rec.id}
@@ -414,7 +418,7 @@ export default function AttendanceScoreSection({
                               </span>
                               {rangeInfo && (
                                 <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
-                                  ({rangeInfo.workingDays} วันทำงาน)
+                                  ({isAbsent ? formatScoreNumber(absentDays) : rangeInfo.workingDays} วันทำงาน{periodLabel ? ` - ${periodLabel}` : ''})
                                 </span>
                               )}
                               {rec.record_type === 'late' && rec.late_time && (
@@ -460,7 +464,7 @@ export default function AttendanceScoreSection({
                               {req.date_end && req.date_end !== req.date_start ? ` - ${formatCycleDateDMY(req.date_end)}` : ''}
                             </span>
                             <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
-                              ({formatScoreNumber(req.leave_duration)} วัน)
+                              ({formatScoreNumber(req.leave_duration)} วัน{formatDayPeriodSuffix(req.leave_period) ? ` - ${formatDayPeriodSuffix(req.leave_period)}` : ''})
                             </span>
                             <span className="text-[11px] font-mono text-[var(--text-muted)]">{req.id}</span>
                           </div>

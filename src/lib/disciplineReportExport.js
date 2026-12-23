@@ -3,6 +3,8 @@ import {
   classifyLeaveTypeForScore,
   areDateRangesOverlapping,
   calculateWorkingDaysInRange,
+  getDisciplineAbsentDays,
+  formatDayPeriodSuffix,
   calculateAttendanceScore,
   getCurrentScoreCycle,
   formatCycleDateDMY,
@@ -37,7 +39,13 @@ export const buildUnifiedDisciplineReportRows = ({
     const dateEnd = normalizeIsoDate(rec.end_date) || dateStart;
     const isRange = rec.record_type === 'absent' || rec.record_type === 'suspension';
     const workingInfo = isRange ? calculateWorkingDaysInRange(dateStart, dateEnd, holidays) : null;
-    const quantity = isRange ? Math.max(0, Number(workingInfo?.workingDays) || 0) : 1;
+    const day_period = rec.record_type === 'absent' && dateStart === dateEnd ? (rec.day_period || 'Full') : 'Full';
+    const periodLabel = formatDayPeriodSuffix(day_period);
+    const quantity = rec.record_type === 'absent'
+      ? getDisciplineAbsentDays(rec, holidays)
+      : isRange
+        ? Math.max(0, Number(workingInfo?.workingDays) || 0)
+        : 1;
     const unit = isRange ? 'วันทำงาน' : meta.unit;
     const deduction = rec.record_type === 'absent' ? round2(quantity * meta.penalty) : round2(meta.penalty);
 
@@ -53,6 +61,8 @@ export const buildUnifiedDisciplineReportRows = ({
       badgeClass: meta.badgeClass,
       date_start: dateStart,
       date_end: dateEnd,
+      day_period,
+      periodLabel,
       late_time: rec.record_type === 'late' ? formatLateTime(rec.late_time) : '',
       quantity,
       unit,
@@ -86,6 +96,8 @@ export const buildUnifiedDisciplineReportRows = ({
 
     const meta = getDisciplineTypeMeta(cat);
     const duration = Math.max(0, Number(req.leave_duration) || 0);
+    const day_period = req.leave_period || 'Full';
+    const periodLabel = formatDayPeriodSuffix(day_period);
     const deduction = cat === 'absent' ? round2(duration * meta.penalty) : round2(meta.penalty);
     const firstAtt = Array.isArray(req.attachments) && req.attachments.length > 0 ? req.attachments[0] : null;
 
@@ -101,6 +113,8 @@ export const buildUnifiedDisciplineReportRows = ({
       badgeClass: meta.badgeClass,
       date_start: reqStart,
       date_end: reqEnd,
+      day_period,
+      periodLabel,
       late_time: '',
       quantity: duration,
       unit: 'วัน',
@@ -144,7 +158,7 @@ export const buildDisciplineExportDetailRows = (
       'วันที่เริ่ม': formatCycleDateDMY(row.date_start),
       'วันที่สิ้นสุด': formatCycleDateDMY(row.date_end),
       'เวลามาสาย': row.late_time ? `${row.late_time} น.` : '-',
-      'จำนวน': `${row.quantity} ${row.unit}`,
+      'จำนวน': `${row.quantity} ${row.unit}${row.periodLabel ? ` (${row.periodLabel})` : ''}`,
       'คะแนนที่หัก': round2(row.deduction),
       'รายละเอียด / เหตุผล': row.note || '',
       'เอกสารแนบ': row.attachment_url ? (row.attachment_name || row.attachment_url) : ''

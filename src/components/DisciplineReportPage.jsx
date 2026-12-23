@@ -494,7 +494,9 @@ export default function DisciplineReportPage({
                         {row.date_end && row.date_end !== row.date_start ? ` - ${formatCycleDateDMY(row.date_end)}` : ''}
                       </strong>
                     </div>
-                    <span className="font-bold text-[var(--text-main)]">{formatScoreNumber(row.quantity)} {row.unit}</span>
+                    <span className="font-bold text-[var(--text-main)]">
+                      {formatScoreNumber(row.quantity)} {row.unit}{row.periodLabel ? ` (${row.periodLabel})` : ''}
+                    </span>
                   </div>
 
                   {row.note && (
@@ -654,7 +656,9 @@ export default function DisciplineReportPage({
                         {row.late_time ? (
                           <span className="font-bold text-amber-700 dark:text-amber-300">{row.late_time} น.</span>
                         ) : (
-                          <span className="font-bold text-[var(--text-main)]">{formatScoreNumber(row.quantity)} {row.unit}</span>
+                          <span className="font-bold text-[var(--text-main)]">
+                            {formatScoreNumber(row.quantity)} {row.unit}{row.periodLabel ? ` (${row.periodLabel})` : ''}
+                          </span>
                         )}
                       </td>
                       <td className="py-3 px-3 text-center font-extrabold text-rose-600 dark:text-rose-400 tabular-nums whitespace-nowrap">
@@ -842,7 +846,7 @@ export default function DisciplineReportPage({
                           <div className="text-xs sm:text-sm text-[var(--text-muted)] mt-1 font-medium tabular-nums">
                             {viewingRow.late_time
                               ? `เวลามาสาย ${viewingRow.late_time} น.`
-                              : `จำนวน ${formatScoreNumber(viewingRow.quantity)} ${viewingRow.unit}`}
+                              : `จำนวน ${formatScoreNumber(viewingRow.quantity)} ${viewingRow.unit}${viewingRow.periodLabel ? ` (${viewingRow.periodLabel})` : ''}`}
                           </div>
                         </div>
                       </div>

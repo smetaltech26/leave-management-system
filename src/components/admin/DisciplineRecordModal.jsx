@@ -31,6 +31,8 @@ import {
   formatLateTime,
   areDateRangesOverlapping,
   calculateWorkingDaysInRange,
+  getDisciplineAbsentDays,
+  formatDayPeriodSuffix,
   isDateInScoreCycle,
   getScoreCycleForDate
 } from '../../lib/attendanceScoreUtils';
@@ -61,6 +63,7 @@ export default function DisciplineRecordModal({
   const [recordDate, setRecordDate] = useState(() => getBangkokTodayIso());
   const [lateTime, setLateTime] = useState('08:15');
   const [endDate, setEndDate] = useState('');
+  const [dayPeriod, setDayPeriod] = useState('Full');
   const [note, setNote] = useState('');
   const [editingRecord, setEditingRecord] = useState(null);
   const [attachmentFile, setAttachmentFile] = useState(null);
@@ -100,6 +103,7 @@ export default function DisciplineRecordModal({
     setRecordDate(defaultDate);
     setLateTime('08:15');
     setEndDate('');
+    setDayPeriod('Full');
     setNote('');
     clearSelectedFile();
     setExistingAttachment(null);
@@ -245,6 +249,8 @@ export default function DisciplineRecordModal({
   }, [employee, requests]);
 
   const isDateRangeType = selectedType === 'suspension' || selectedType === 'absent';
+  const isSingleDayAbsent = selectedType === 'absent' && Boolean(recordDate) && (!endDate || endDate === recordDate);
+  const effectiveDayPeriod = isSingleDayAbsent ? dayPeriod : 'Full';
   const supportsAttachment =
     selectedType === 'verbal_warning' ||
     selectedType === 'written_warning' ||
@@ -291,9 +297,17 @@ export default function DisciplineRecordModal({
   const targetCycleIfOutside = !isTargetInSelectedCycle && recordDate ? getScoreCycleForDate(recordDate) : null;
 
   // คำนวณตัวอย่างคะแนนก่อน-หลังหัก
+  const effectiveAbsentDays = (() => {
+    if (selectedType !== 'absent' || !rangeCalendarInfo) return 0;
+    if (isSingleDayAbsent && rangeCalendarInfo.workingDays === 1 && (dayPeriod === 'Morning' || dayPeriod === 'Afternoon')) {
+      return 0.5;
+    }
+    return rangeCalendarInfo.workingDays;
+  })();
+
   const newPenaltyAmount = (() => {
     if (selectedType === 'absent') {
-      return rangeCalendarInfo ? rangeCalendarInfo.workingDays * activeMeta.penalty : activeMeta.penalty;
+      return rangeCalendarInfo ? effectiveAbsentDays * activeMeta.penalty : activeMeta.penalty;
     }
     return activeMeta.penalty;
   })();
@@ -304,7 +318,7 @@ export default function DisciplineRecordModal({
       const oldMeta = getDisciplineTypeMeta(editingRecord.record_type);
       const oldWasInCycle = isDateInScoreCycle(editingRecord.record_date, cycle);
       const oldPenalty = editingRecord.record_type === 'absent'
-        ? calculateWorkingDaysInRange(editingRecord.record_date, editingRecord.end_date || editingRecord.record_date, holidays).workingDays * oldMeta.penalty
+        ? getDisciplineAbsentDays(editingRecord, holidays) * oldMeta.penalty
         : oldMeta.penalty;
       const delta = newPenaltyAmount - (oldWasInCycle ? oldPenalty : 0);
       return Math.max(0, Math.round((scoreData.maxScore - (scoreData.totalDeduction + delta) + Number.EPSILON) * 100) / 100);
@@ -327,6 +341,7 @@ export default function DisciplineRecordModal({
     setRecordDate(rec.record_date ? String(rec.record_date).slice(0, 10) : getBangkokTodayIso());
     setLateTime(rec.late_time ? formatLateTime(rec.late_time) : '08:15');
     setEndDate(rec.end_date ? String(rec.end_date).slice(0, 10) : '');
+    setDayPeriod(rec.day_period || 'Full');
     setNote(rec.note || '');
     clearSelectedFile();
     setExistingAttachment(rec.attachment_url ? { url: rec.attachment_url, name: rec.attachment_name || 'เอกสารแนบ' } : null);
@@ -381,6 +396,7 @@ export default function DisciplineRecordModal({
           record_date: recordDate,
           late_time: selectedType === 'late' ? lateTime : null,
           end_date: isDateRangeType && endDate ? endDate : null,
+          day_period: effectiveDayPeriod,
           note,
           attachment_url,
           attachment_name
@@ -400,6 +416,7 @@ export default function DisciplineRecordModal({
           record_date: recordDate,
           late_time: selectedType === 'late' ? lateTime : null,
           end_date: isDateRangeType && endDate ? endDate : null,
+          day_period: effectiveDayPeriod,
           note,
           attachment_url,
           attachment_name,
@@ -426,7 +443,7 @@ export default function DisciplineRecordModal({
     if (isSubmitting) return;
     const meta = getDisciplineTypeMeta(rec.record_type);
     const refundPoints = rec.record_type === 'absent'
-      ? calculateWorkingDaysInRange(rec.record_date, rec.end_date || rec.record_date, holidays).workingDays * meta.penalty
+      ? getDisciplineAbsentDays(rec, holidays) * meta.penalty
       : meta.penalty;
     const confirmed = await showConfirm(
       `ต้องการลบรายการ "${meta.label}" วันที่ ${formatCycleDateDMY(rec.record_date)} ใช่หรือไม่?\nระบบจะคืนคะแนน ${formatScoreNumber(refundPoints)} คะแนนให้อัตโนมัติ`,
@@ -630,12 +647,50 @@ export default function DisciplineRecordModal({
                     min={recordDate || undefined}
                     disabled={isSubmitting}
                     value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextEnd = e.target.value;
+                      setEndDate(nextEnd);
+                      if (nextEnd && recordDate && nextEnd > recordDate) {
+                        setDayPeriod('Full');
+                      }
+                    }}
                     className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm text-[var(--text-main)] focus:outline-none focus:ring-2 focus:ring-blue-500 tabular-nums"
                   />
                 </div>
               )}
             </div>
+
+            {isSingleDayAbsent && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-bold text-[var(--text-main)]">ช่วงเวลาขาดงาน</p>
+                <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="ช่วงเวลาขาดงาน">
+                  {[
+                    { value: 'Full', label: 'ทั้งวัน (1 วัน)' },
+                    { value: 'Morning', label: 'ครึ่งวันเช้า (0.5)' },
+                    { value: 'Afternoon', label: 'ครึ่งวันบ่าย (0.5)' }
+                  ].map((opt) => {
+                    const active = dayPeriod === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        disabled={isSubmitting}
+                        onClick={() => setDayPeriod(opt.value)}
+                        className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 ${
+                          active
+                            ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                            : 'bg-white dark:bg-slate-900 text-[var(--text-main)] border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div>
               <label htmlFor="discipline-note" className="block text-xs font-bold text-[var(--text-main)] mb-1.5">
@@ -783,8 +838,10 @@ export default function DisciplineRecordModal({
               ) : (
                 <div className="rounded-xl p-3 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 text-xs text-emerald-800 dark:text-emerald-200 space-y-1">
                   <div className="font-bold tabular-nums">
-                    จำนวนวันทำงานที่{typeRangeLabel}: {rangeCalendarInfo.workingDays} วันทำงาน
-                    {selectedType === 'absent' && ` (หัก ${formatScoreNumber(rangeCalendarInfo.workingDays * activeMeta.penalty)} คะแนน)`}
+                    จำนวนวันทำงานที่{typeRangeLabel}:{' '}
+                    {selectedType === 'absent'
+                      ? `${formatScoreNumber(effectiveAbsentDays)} วันทำงาน${formatDayPeriodSuffix(effectiveDayPeriod) ? ` (${formatDayPeriodSuffix(effectiveDayPeriod)})` : ''} (หัก ${formatScoreNumber(effectiveAbsentDays * activeMeta.penalty)} คะแนน)`
+                      : `${rangeCalendarInfo.workingDays} วันทำงาน`}
                   </div>
                   {rangeCalendarInfo.excludedNonWorkingDays.length > 0 && (
                     <div className="text-[11px] text-emerald-700/90 dark:text-emerald-300/90">
@@ -865,8 +922,10 @@ export default function DisciplineRecordModal({
                   const recRangeInfo = isRangeRec
                     ? calculateWorkingDaysInRange(rec.record_date, rec.end_date || rec.record_date, holidays)
                     : null;
+                  const recAbsentDays = rec.record_type === 'absent' ? getDisciplineAbsentDays(rec, holidays) : 0;
+                  const recPeriodLabel = rec.record_type === 'absent' ? formatDayPeriodSuffix(rec.day_period) : '';
                   const recPenalty = rec.record_type === 'absent'
-                    ? recRangeInfo.workingDays * meta.penalty
+                    ? recAbsentDays * meta.penalty
                     : meta.penalty;
                   return (
                     <div
@@ -889,7 +948,7 @@ export default function DisciplineRecordModal({
                           {recRangeInfo && (
                             recRangeInfo.workingDays > 0 ? (
                               <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
-                                ({recRangeInfo.workingDays} วันทำงาน)
+                                ({rec.record_type === 'absent' ? formatScoreNumber(recAbsentDays) : recRangeInfo.workingDays} วันทำงาน{recPeriodLabel ? ` - ${recPeriodLabel}` : ''})
                               </span>
                             ) : (
                               <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
@@ -962,7 +1021,7 @@ export default function DisciplineRecordModal({
                           {req.date_end && req.date_end !== req.date_start ? ` - ${formatCycleDateDMY(req.date_end)}` : ''}
                         </span>
                         <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
-                          ({formatScoreNumber(req.leave_duration)} วัน)
+                          ({formatScoreNumber(req.leave_duration)} วัน{formatDayPeriodSuffix(req.leave_period) ? ` - ${formatDayPeriodSuffix(req.leave_period)}` : ''})
                         </span>
                         <span className="text-[11px] font-mono text-[var(--text-muted)]">{req.id}</span>
                         <span className="text-xs font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">

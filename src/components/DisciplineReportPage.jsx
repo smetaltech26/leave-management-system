@@ -766,102 +766,156 @@ export default function DisciplineReportPage({
           }}
         >
           <div
-            className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-2xl flex flex-col overflow-hidden max-h-[calc(100svh-1.5rem)] md:max-h-[85dvh] min-h-0 shadow-2xl border border-slate-200 dark:border-slate-800"
+            className="bg-slate-50 dark:bg-slate-900 w-full max-w-2xl rounded-[2rem] flex flex-col overflow-hidden max-h-[calc(100svh-1.5rem)] md:max-h-[85dvh] min-h-0 shadow-2xl border border-slate-200 dark:border-slate-800"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-800/50 shrink-0 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h4 id="disc-report-detail-title" className="text-base font-extrabold text-[var(--text-main)] truncate">
-                  รายละเอียดรายการ: {viewingRow.typeLabel}
-                </h4>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">{viewingRow.sourceLabel}</p>
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className={`w-10 h-10 rounded-full border flex items-center justify-center shrink-0 ${viewingRow.badgeClass}`}>
+                  <FileWarning className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <h4 id="disc-report-detail-title" className="text-sm md:text-base lg:text-lg font-bold text-[var(--text-main)] truncate leading-tight">
+                    รายละเอียดรายการ: {viewingRow.typeLabel}
+                  </h4>
+                  <p className="text-[11px] sm:text-xs text-[var(--text-muted)] mt-0.5 truncate">{viewingRow.sourceLabel}</p>
+                </div>
               </div>
               <button
                 type="button"
                 aria-label="ปิดหน้าต่าง"
                 onClick={() => setViewingRow(null)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-colors cursor-pointer shrink-0"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="p-5 flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-4 text-sm">
+            {/* Scrollable Body */}
+            <div className="p-5 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-5 text-sm bg-slate-50 dark:bg-slate-900">
+              {/* Top 2-Column Summary Card (matching LeaveDetailsModal) */}
               {(() => {
                 const user = getUser(viewingRow.user_id);
                 return (
-                  <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700">
-                    <img
-                      src={user?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.fullname || viewingRow.user_id)}&background=random`}
-                      alt={user?.fullname || viewingRow.user_id}
-                      width="48"
-                      height="48"
-                      className="w-12 h-12 rounded-xl object-cover shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <div className="font-bold text-[var(--text-main)] truncate">{user?.fullname || viewingRow.user_id}</div>
-                      <div className="text-xs text-[var(--text-muted)]">
-                        {user?.employee_id ? `รหัส ${user.employee_id} • ` : ''}{getAgencyName(user)} / {getDeptName(user)}
+                  <div className="rounded-3xl bg-white dark:bg-[var(--card-bg)] border border-slate-200 dark:border-[var(--card-border)] shadow-sm overflow-hidden">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 border-b border-slate-100 dark:border-slate-800">
+                      {/* Left col: Large circular avatar + employee info */}
+                      <div className="p-5 sm:p-6 flex flex-col items-center sm:items-start text-center sm:text-left">
+                        <img
+                          src={user?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.fullname || viewingRow.user_id)}&background=random`}
+                          alt={user?.fullname || viewingRow.user_id}
+                          width="112"
+                          height="112"
+                          className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 rounded-full border-2 border-slate-100 dark:border-slate-800 shadow-sm mb-3 sm:mb-4 object-cover"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.fullname || viewingRow.user_id)}&background=random`;
+                          }}
+                        />
+                        <h5 className="text-base sm:text-lg font-extrabold text-[var(--text-main)] truncate max-w-full">
+                          {user?.fullname || viewingRow.user_id}
+                        </h5>
+                        <p className="text-xs sm:text-sm text-[var(--text-muted)] truncate max-w-full mt-0.5">
+                          {user?.employee_id ? `รหัส ${user.employee_id} • ` : ''}{getAgencyName(user)} | {getDeptName(user)}
+                        </p>
                       </div>
+
+                      {/* Right col: Record type + date range + quantity/time */}
+                      <div className="p-5 sm:p-6 flex flex-col justify-center border-t sm:border-t-0 sm:border-l border-slate-100 dark:border-slate-800 space-y-4">
+                        <div>
+                          <div className="text-xs font-bold text-[var(--text-muted)] mb-1.5">ประเภทรายการ</div>
+                          <span className={`inline-flex items-center px-3 py-1 text-xs sm:text-sm font-bold rounded-full border ${viewingRow.badgeClass}`}>
+                            {viewingRow.typeLabel}
+                          </span>
+                        </div>
+                        <div>
+                          <div className="text-xs font-bold text-[var(--text-muted)] mb-1">
+                            {viewingRow.late_time ? 'วันที่ & เวลามาสาย' : 'ช่วงวันที่'}
+                          </div>
+                          <div className="font-bold text-[var(--text-main)] text-sm sm:text-base tabular-nums">
+                            {formatCycleDateDMY(viewingRow.date_start)}
+                            {viewingRow.date_end && viewingRow.date_end !== viewingRow.date_start
+                              ? ` ถึง ${formatCycleDateDMY(viewingRow.date_end)}`
+                              : ''}
+                          </div>
+                          <div className="text-xs sm:text-sm text-[var(--text-muted)] mt-1 font-medium tabular-nums">
+                            {viewingRow.late_time
+                              ? `เวลามาสาย ${viewingRow.late_time} น.`
+                              : `จำนวน ${formatScoreNumber(viewingRow.quantity)} ${viewingRow.unit}`}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bottom deduction bar */}
+                    <div className="px-5 py-4 sm:px-6 flex items-center justify-between bg-rose-50/50 dark:bg-rose-950/20">
+                      <span className="text-sm font-bold text-[var(--text-main)]">คะแนนที่ถูกหัก</span>
+                      <span className="text-2xl sm:text-3xl font-black text-rose-600 dark:text-rose-400 tabular-nums">
+                        -{formatScoreNumber(viewingRow.deduction)} <span className="text-sm font-bold text-[var(--text-main)]">คะแนน</span>
+                      </span>
                     </div>
                   </div>
                 );
               })()}
 
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="rounded-xl p-3 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60">
-                  <div className="text-[var(--text-muted)]">วันที่</div>
-                  <div className="font-bold text-[var(--text-main)] mt-0.5 tabular-nums">
-                    {formatCycleDateDMY(viewingRow.date_start)}
-                    {viewingRow.date_end && viewingRow.date_end !== viewingRow.date_start
-                      ? ` - ${formatCycleDateDMY(viewingRow.date_end)}`
-                      : ''}
-                  </div>
-                </div>
-                <div className="rounded-xl p-3 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60">
-                  <div className="text-[var(--text-muted)]">{viewingRow.late_time ? 'เวลามาสาย' : 'จำนวน'}</div>
-                  <div className="font-bold text-[var(--text-main)] mt-0.5 tabular-nums">
-                    {viewingRow.late_time ? `${viewingRow.late_time} น.` : `${formatScoreNumber(viewingRow.quantity)} ${viewingRow.unit}`}
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-xl p-3 bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/50 flex items-center justify-between text-xs">
-                <span className="font-bold text-rose-700 dark:text-rose-300">คะแนนที่ถูกหัก</span>
-                <span className="text-base font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
-                  -{formatScoreNumber(viewingRow.deduction)} คะแนน
-                </span>
-              </div>
-
-              <div className="space-y-1">
-                <div className="text-xs font-bold text-[var(--text-muted)]">รายละเอียด / เหตุผล</div>
-                <div className="rounded-xl p-3 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60 text-sm text-[var(--text-main)] whitespace-pre-wrap break-words">
+              {/* Reason / Details */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-[var(--card-border)] shadow-sm space-y-2">
+                <div className="text-xs sm:text-sm font-bold text-[var(--text-muted)]">รายละเอียด / เหตุผล</div>
+                <p className="text-sm sm:text-base text-[var(--text-main)] font-medium leading-relaxed whitespace-pre-wrap break-words">
                   {viewingRow.note || '-'}
-                </div>
+                </p>
               </div>
 
-              {viewingRow.attachment_url && (
-                <div className="space-y-1.5">
-                  <div className="text-xs font-bold text-[var(--text-muted)]">เอกสารแนบ</div>
-                  <a
-                    href={viewingRow.attachment_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors max-w-full"
-                  >
-                    <Paperclip className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{viewingRow.attachment_name || 'เปิดดูเอกสารแนบ'}</span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  </a>
-                </div>
-              )}
+              {/* Attachment with Inline Image Preview */}
+              {viewingRow.attachment_url && (() => {
+                const urlLower = String(viewingRow.attachment_url).toLowerCase();
+                const nameLower = String(viewingRow.attachment_name || '').toLowerCase();
+                const isImg = /\.(jpg|jpeg|png|webp|gif|bmp)(\?|$)/i.test(urlLower) ||
+                  /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(nameLower) ||
+                  urlLower.startsWith('data:image/');
+
+                return (
+                  <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-[var(--card-border)] shadow-sm space-y-3">
+                    <div className="text-xs sm:text-sm font-bold text-[var(--text-muted)] flex items-center gap-1.5">
+                      <Paperclip className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>เอกสารแนบ (1)</span>
+                    </div>
+                    {isImg && (
+                      <a
+                        href={viewingRow.attachment_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-blue-400 transition-colors"
+                      >
+                        <img
+                          src={viewingRow.attachment_url}
+                          alt={viewingRow.attachment_name || 'เอกสารแนบ'}
+                          className="w-full max-h-[420px] object-contain mx-auto"
+                        />
+                      </a>
+                    )}
+                    <a
+                      href={viewingRow.attachment_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors max-w-full"
+                    >
+                      <Paperclip className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{viewingRow.attachment_name || 'เปิดดูเอกสารแนบ'}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    </a>
+                  </div>
+                );
+              })()}
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 shrink-0 flex justify-end">
+            {/* Footer */}
+            <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 flex justify-end">
               <button
                 type="button"
                 onClick={() => setViewingRow(null)}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
               >
                 ปิดหน้าต่าง
               </button>

@@ -143,6 +143,23 @@ export const buildRemainingAnnualLeaveRows = ({
 };
 
 /**
+ * เลือกรายการสำหรับ Export: หากมีพนักงานที่ติ๊กเลือก (และอยู่ในรายการตามตัวกรองปัจจุบัน)
+ * จะ Export เฉพาะคนที่เลือก หากไม่ได้ติ๊กเลือกจะ Export ทั้งหมดตามตัวกรอง
+ */
+export const selectExportAnnualLeaveRows = (filteredRows = [], selectedUserIds = []) => {
+  const safeRows = Array.isArray(filteredRows) ? filteredRows : [];
+  if (!Array.isArray(selectedUserIds) || selectedUserIds.length === 0) {
+    return safeRows;
+  }
+  const visibleIds = new Set(safeRows.map((row) => row.userId));
+  const activeSelected = new Set(selectedUserIds.filter((id) => visibleIds.has(id)));
+  if (activeSelected.size === 0) {
+    return safeRows;
+  }
+  return safeRows.filter((row) => activeSelected.has(row.userId));
+};
+
+/**
  * Sheet 1: รายงานพักร้อนคงเหลือรายบุคคล
  */
 export const buildRemainingAnnualLeaveExportRows = (rows = []) => {

@@ -8,10 +8,10 @@
 
 ## 1. สภาพแวดล้อม & สถานะล่าสุด
 
-- **Local Branch:** `main` (Commits ก่อนหน้า: `952880e`, `a5fda72`, `dda909d`, `af3364a` + Commit อัปเดตวันที่ 24 ธ.ค. 2026 — **ยังไม่ push ขึ้น `origin/main` และยังไม่รัน `npm run deploy`**)
+- **Local Branch:** `main` (Commits ก่อนหน้า: `952880e`, `a5fda72`, `dda909d`, `af3364a`, `a01ce8c` + Commit ล่าสุดวันที่ 24 ธ.ค. 2026 — **ยังไม่ push ขึ้น `origin/main` และยังไม่รัน `npm run deploy`**)
 - **Supabase Project:** `jkndpfqefprfrnftqqxs`
-- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-Cb8iq7KU.js` (`3.78s`)
-- **Automated Tests ล่าสุด:** **42/42 passed**
+- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-DtmWvD5H.js` (`5.20s`)
+- **Automated Tests ล่าสุด:** **44/44 passed**
 - **⚠️ ข้อควรจำก่อน Deploy Production:** ลบรายการทดสอบที่สร้างไว้ระหว่างลองบน `localhost` (เช่น รายการทดสอบของ `USER-002` ในตาราง `public.employee_discipline_records`) ออกก่อนใช้งานจริง
 
 ---
@@ -81,6 +81,8 @@
 - **Danger Zone Unified `21/03` Cutoff:** ทั้งปุ่มที่ 1 (DB reset) และปุ่มที่ 2 (Storage purge) ใช้เกณฑ์ลบ `<= 20/03/(targetYear - 1)` และเก็บ `>= 21/03/(targetYear - 1)` พร้อมแปลงปี พ.ศ. (`LEV-0838`: `2569-10-12` → `2026-LEV-0838`) และเติมปีนำหน้าใบลาล่วงหน้า (`LEV-1056`: `2027-01-06` → `2026-LEV-1056`, คง `exclude_from_quota = false`) — จำลองทดสอบ Rollback บน DB จริงผ่านครบ (ลบ 220, เก็บปีก่อน 798, `next_request_id = LEV-0001`, ข้อมูลจริง 1,019 แถวไม่ถูกแตะ)
 - **Home History vs Report & Calendar:** หน้าแรกแสดงเฉพาะปีโควตาปัจจุบัน (`isRequestInCurrentHomeHistory`), ส่วน `ReportPage` (Export ได้ตั้งแต่ `21/03` จนกว่าจะกดลบ) และ `LeaveCalendar` แสดงข้อมูลทั้งหมดที่ยังไม่ถูกลบ
 - **เมนูใหม่ SuperAdmin `รายงานพักร้อนคงเหลือ` (`sidebarManu17`):** ดึงเฉพาะพนักงานที่เหลือวันพักร้อน (`max_days > 0 && remainingDays > 0`), กรองปี/หน่วยงาน/แผนก/ค้นหา/เรียงลำดับ, รูป `64×64` Desktop/Mobile และ Export Excel 2 ชีตจัดกึ่งกลางทุกเซลล์
+- **Checkbox เลือก Export รายบุคคลใน `รายงานพักร้อนคงเหลือ`:** เพิ่ม Checkbox หน้าชื่อทั้ง Desktop/Mobile, เลือกทั้งหมดครอบคลุมทุกหน้าตามตัวกรอง (`selectExportAnnualLeaveRows`), ปุ่มล้างที่เลือก และส่งออกเฉพาะคนที่เลือก (หรือทั้งหมดหากไม่ได้ติ๊กเลือก)
+- **ปลดล็อกรอบ `21/11 - 20/11` ในหน้า `บันทึกมาสาย & ใบเตือน`:** เพิ่ม `getEmployeeAllDisciplineHistory()` แสดง/แก้ไข/ลบประวัติทุกวันที่ (ไม่จำกัดรอบโบนัส เช่น วันที่ `22/10/2026`) พร้อมแสดงคะแนนปัจจุบันทั้ง 2 รอบ (ปรับเงินเดือน + โบนัส) และยังคงตัดซ้ำ Option A ครบทุกหน้า
 
 ---
 

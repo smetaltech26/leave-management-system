@@ -7,15 +7,15 @@ import {
   FileWarning,
   Ban,
   ShieldAlert,
-  CalendarRange,
   ClipboardEdit,
   RotateCcw
 } from 'lucide-react';
 import DisciplineRecordModal from './DisciplineRecordModal';
 import {
   calculateAttendanceScore,
-  getAvailableScoreCycles,
+  getEmployeeAllDisciplineHistory,
   getCurrentScoreCycle,
+  getCurrentSalaryScoreCycle,
   formatScoreNumber
 } from '../../lib/attendanceScoreUtils';
 
@@ -29,13 +29,9 @@ export default function DisciplineManagementPage({
   disciplineRecords = [],
   setDisciplineRecords
 }) {
-  const availableCycles = useMemo(
-    () => getAvailableScoreCycles(requests, disciplineRecords),
-    [requests, disciplineRecords]
-  );
-  const defaultCycle = useMemo(() => getCurrentScoreCycle(), []);
+  const salaryCycle = useMemo(() => getCurrentSalaryScoreCycle(), []);
+  const bonusCycle = useMemo(() => getCurrentScoreCycle(), []);
 
-  const [selectedCycleKey, setSelectedCycleKey] = useState(defaultCycle.key);
   const [searchTerm, setSearchTerm] = useState('');
   const [agencyFilter, setAgencyFilter] = useState('all');
   const [departmentFilter, setDepartmentFilter] = useState('all');
@@ -48,11 +44,6 @@ export default function DisciplineManagementPage({
   const mobilePaginationRef = useRef(null);
   const activePaginationRef = useRef(null);
   const clickYRef = useRef(null);
-
-  const activeCycle = useMemo(
-    () => availableCycles.find((c) => c.key === selectedCycleKey) || defaultCycle,
-    [availableCycles, selectedCycleKey, defaultCycle]
-  );
 
   const sortedUsers = useMemo(() => {
     return [...users].sort((a, b) => {
@@ -68,24 +59,37 @@ export default function DisciplineManagementPage({
   const userScoreRows = useMemo(() => {
     return sortedUsers.map((user) => ({
       user,
-      score: calculateAttendanceScore({
+      history: getEmployeeAllDisciplineHistory({
+        userId: user.id,
+        requests,
+        disciplineRecords,
+        holidays
+      }),
+      salaryScore: calculateAttendanceScore({
         userId: user.id,
         requests,
         disciplineRecords,
         holidays,
-        cycle: activeCycle
+        cycle: salaryCycle
+      }),
+      bonusScore: calculateAttendanceScore({
+        userId: user.id,
+        requests,
+        disciplineRecords,
+        holidays,
+        cycle: bonusCycle
       })
     }));
-  }, [sortedUsers, requests, disciplineRecords, holidays, activeCycle]);
+  }, [sortedUsers, requests, disciplineRecords, holidays, salaryCycle, bonusCycle]);
 
   const summary = useMemo(() => {
     return userScoreRows.reduce(
       (acc, row) => {
         acc.totalEmployees += 1;
-        acc.totalLate += row.score.breakdown.late.count;
-        acc.totalAbsentDays += row.score.breakdown.absent.days;
-        acc.totalWarnings += row.score.totals.totalWarningCount;
-        acc.totalSuspensions += row.score.breakdown.suspension.count;
+        acc.totalLate += row.history.counts.lateCount;
+        acc.totalAbsentDays += row.history.counts.absentDays;
+        acc.totalWarnings += row.history.counts.totalWarningCount;
+        acc.totalSuspensions += row.history.counts.suspensionCount;
         return acc;
       },
       { totalEmployees: 0, totalLate: 0, totalAbsentDays: 0, totalWarnings: 0, totalSuspensions: 0 }
@@ -94,15 +98,15 @@ export default function DisciplineManagementPage({
 
   const filteredRows = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
-    return userScoreRows.filter(({ user, score }) => {
+    return userScoreRows.filter(({ user, history, salaryScore, bonusScore }) => {
       const agencyMatch = agencyFilter === 'all' || user.agency_id === agencyFilter;
       const deptMatch = departmentFilter === 'all' || user.department_id === departmentFilter;
       const recordMatch = (() => {
-        if (recordFilter === 'late') return score.breakdown.late.count > 0;
-        if (recordFilter === 'absent') return score.breakdown.absent.days > 0;
-        if (recordFilter === 'warning') return score.totals.totalWarningCount > 0;
-        if (recordFilter === 'suspension') return score.breakdown.suspension.count > 0;
-        if (recordFilter === 'deducted') return score.totalDeduction > 0;
+        if (recordFilter === 'late') return history.counts.lateCount > 0;
+        if (recordFilter === 'absent') return history.counts.absentDays > 0;
+        if (recordFilter === 'warning') return history.counts.totalWarningCount > 0;
+        if (recordFilter === 'suspension') return history.counts.suspensionCount > 0;
+        if (recordFilter === 'deducted') return salaryScore.totalDeduction > 0 || bonusScore.totalDeduction > 0;
         return true;
       })();
       const searchMatch =
@@ -173,8 +177,8 @@ export default function DisciplineManagementPage({
         <div>
           <span className="font-bold text-amber-700 dark:text-amber-400">ระบบบันทึกมาสาย &amp; ใบเตือน (SuperAdmin):</span>
           <p className="mt-0.5 leading-relaxed">
-            คลิกที่พนักงานเพื่อบันทึกวัน-เวลามาสาย, ขาดงาน, ใบเตือนด้วยวาจา, ใบเตือนด้วยลายลักษณ์อักษร หรือพักงาน ระบบจะนำไปคำนวณหักคะแนนรอบ{' '}
-            <strong className="text-[var(--text-main)] tabular-nums">{activeCycle.label}</strong> ให้อัตโนมัติทันทีค่ะ
+            คลิกที่พนักงานเพื่อบันทึก/แก้ไข/ลบ วัน-เวลามาสาย, ขาดงาน, ใบเตือนด้วยวาจา, ใบเตือนด้วยลายลักษณ์อักษร หรือพักงานได้ทุกวันที่ ระบบจะนำไปคำนวณหักคะแนนรอบ{' '}
+            <strong className="text-[var(--text-main)]">ปรับเงินเดือน</strong> และ <strong className="text-[var(--text-main)]">โบนัส</strong> ตามวันที่ของรายการโดยอัตโนมัติค่ะ
           </p>
         </div>
       </div>
@@ -228,7 +232,7 @@ export default function DisciplineManagementPage({
         </div>
       </div>
 
-      {/* Section Title & Cycle Selector */}
+      {/* Section Title */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
         <div>
           <h2 className="text-xl font-extrabold text-[var(--text-main)] flex items-center gap-2">
@@ -236,30 +240,8 @@ export default function DisciplineManagementPage({
             <span>บันทึกมาสาย &amp; ใบเตือน</span>
           </h2>
           <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
-            รายชื่อพนักงานทั้งหมดพร้อมคะแนนประเมินรอบ 21 พ.ย. – 20 พ.ย.
+            แสดงรายการทั้งหมดของพนักงานทุกคน (ไม่จำกัดรอบวันที่) พร้อมคะแนนปัจจุบันทั้งรอบปรับเงินเดือนและรอบโบนัส
           </p>
-        </div>
-
-        <div className="flex items-center gap-2 w-full md:w-auto">
-          <CalendarRange className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
-          <label htmlFor="discipline-cycle-select" className="text-xs font-bold text-[var(--text-muted)] whitespace-nowrap">
-            รอบคะแนน:
-          </label>
-          <select
-            id="discipline-cycle-select"
-            value={activeCycle.key}
-            onChange={(e) => {
-              setSelectedCycleKey(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="flex-1 md:flex-initial min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 dark:border-[var(--card-border)] bg-white dark:bg-[var(--card-bg)] text-xs sm:text-sm font-bold text-[var(--text-main)] focus:outline-none focus:ring-2 focus:ring-blue-500 tabular-nums"
-          >
-            {availableCycles.map((c) => (
-              <option key={c.key} value={c.key}>
-                {c.label}
-              </option>
-            ))}
-          </select>
         </div>
       </div>
 
@@ -369,7 +351,7 @@ export default function DisciplineManagementPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-[var(--card-border)] text-sm">
-              {currentRows.map(({ user, score }) => (
+              {currentRows.map(({ user, history, salaryScore, bonusScore }) => (
                 <tr key={user.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/20 transition-colors">
                   <td className="p-4 text-[var(--text-muted)] font-medium text-xs whitespace-nowrap">{user.id}</td>
                   <td className="p-4">
@@ -403,24 +385,29 @@ export default function DisciplineManagementPage({
                   </td>
                   <td className="p-4">
                     <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold tabular-nums">
-                      <span className={`px-2 py-0.5 rounded-md border ${score.breakdown.late.count > 0 ? 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
-                        สาย {score.breakdown.late.count}
+                      <span className={`px-2 py-0.5 rounded-md border ${history.counts.lateCount > 0 ? 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
+                        สาย {history.counts.lateCount}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-md border ${score.breakdown.absent.days > 0 ? 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
-                        ขาด {formatScoreNumber(score.breakdown.absent.days)}
+                      <span className={`px-2 py-0.5 rounded-md border ${history.counts.absentDays > 0 ? 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
+                        ขาด {formatScoreNumber(history.counts.absentDays)}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-md border ${score.totals.totalWarningCount > 0 ? 'bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-500/20 dark:text-orange-300 dark:border-orange-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
-                        เตือน {score.totals.totalWarningCount}
+                      <span className={`px-2 py-0.5 rounded-md border ${history.counts.totalWarningCount > 0 ? 'bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-500/20 dark:text-orange-300 dark:border-orange-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
+                        เตือน {history.counts.totalWarningCount}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-md border ${score.breakdown.suspension.count > 0 ? 'bg-red-100 text-red-800 border-red-200 dark:bg-red-500/20 dark:text-red-300 dark:border-red-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
-                        พักงาน {score.breakdown.suspension.count}
+                      <span className={`px-2 py-0.5 rounded-md border ${history.counts.suspensionCount > 0 ? 'bg-red-100 text-red-800 border-red-200 dark:bg-red-500/20 dark:text-red-300 dark:border-red-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
+                        พักงาน {history.counts.suspensionCount}
                       </span>
                     </div>
                   </td>
                   <td className="p-4 text-center">
-                    <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-extrabold border tabular-nums ${score.tone.badgeClass}`}>
-                      {formatScoreNumber(score.finalScore)} / 100
-                    </span>
+                    <div className="flex flex-col items-center gap-1 tabular-nums">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-extrabold border bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30 whitespace-nowrap">
+                        ปรับเงินเดือน {formatScoreNumber(salaryScore.finalScore)}
+                      </span>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-extrabold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30 whitespace-nowrap">
+                        โบนัส {formatScoreNumber(bonusScore.finalScore)}
+                      </span>
+                    </div>
                   </td>
                   <td className="p-4 text-center">
                     <button
@@ -479,7 +466,7 @@ export default function DisciplineManagementPage({
 
       {/* Mobile Cards */}
       <div className="md:hidden space-y-3">
-        {currentRows.map(({ user, score }) => (
+        {currentRows.map(({ user, history, salaryScore, bonusScore }) => (
           <div
             key={user.id}
             className="bg-white dark:bg-[var(--card-bg)] rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-[var(--card-border)] space-y-3"
@@ -507,23 +494,28 @@ export default function DisciplineManagementPage({
                   </div>
                 </div>
               </div>
-              <span className={`px-2 py-1 rounded-full text-[11px] font-extrabold border tabular-nums shrink-0 ${score.tone.badgeClass}`}>
-                {formatScoreNumber(score.finalScore)}
-              </span>
+              <div className="flex flex-col items-end gap-1 tabular-nums shrink-0">
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold border bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30 whitespace-nowrap">
+                  เงินเดือน {formatScoreNumber(salaryScore.finalScore)}
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30 whitespace-nowrap">
+                  โบนัส {formatScoreNumber(bonusScore.finalScore)}
+                </span>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold tabular-nums">
-              <span className={`px-2 py-0.5 rounded-md border ${score.breakdown.late.count > 0 ? 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
-                สาย {score.breakdown.late.count} วัน
+              <span className={`px-2 py-0.5 rounded-md border ${history.counts.lateCount > 0 ? 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
+                สาย {history.counts.lateCount} วัน
               </span>
-              <span className={`px-2 py-0.5 rounded-md border ${score.breakdown.absent.days > 0 ? 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
-                ขาด {formatScoreNumber(score.breakdown.absent.days)} วัน
+              <span className={`px-2 py-0.5 rounded-md border ${history.counts.absentDays > 0 ? 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
+                ขาด {formatScoreNumber(history.counts.absentDays)} วัน
               </span>
-              <span className={`px-2 py-0.5 rounded-md border ${score.totals.totalWarningCount > 0 ? 'bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-500/20 dark:text-orange-300 dark:border-orange-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
-                เตือน {score.totals.totalWarningCount} ใบ
+              <span className={`px-2 py-0.5 rounded-md border ${history.counts.totalWarningCount > 0 ? 'bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-500/20 dark:text-orange-300 dark:border-orange-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
+                เตือน {history.counts.totalWarningCount} ใบ
               </span>
-              <span className={`px-2 py-0.5 rounded-md border ${score.breakdown.suspension.count > 0 ? 'bg-red-100 text-red-800 border-red-200 dark:bg-red-500/20 dark:text-red-300 dark:border-red-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
-                พักงาน {score.breakdown.suspension.count} ครั้ง
+              <span className={`px-2 py-0.5 rounded-md border ${history.counts.suspensionCount > 0 ? 'bg-red-100 text-red-800 border-red-200 dark:bg-red-500/20 dark:text-red-300 dark:border-red-500/30' : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'}`}>
+                พักงาน {history.counts.suspensionCount} ครั้ง
               </span>
             </div>
 
@@ -577,7 +569,6 @@ export default function DisciplineManagementPage({
         isOpen={Boolean(selectedEmployee)}
         onClose={() => setSelectedEmployee(null)}
         employee={selectedEmployee}
-        cycle={activeCycle}
         requests={requests}
         holidays={holidays}
         disciplineRecords={disciplineRecords}

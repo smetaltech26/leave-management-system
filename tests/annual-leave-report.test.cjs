@@ -128,3 +128,32 @@ test('annual leave report Excel export centers every header and body cell across
     }
   }
 });
+
+test('selectExportAnnualLeaveRows exports all filtered rows when empty, or only selected visible employees', async () => {
+  const mod = await loadEsm('src/lib/annualLeaveReportExport.js');
+  const rows = [
+    { userId: 'U1', employeeId: '101', fullname: 'เอ', agencyName: 'SMT', departmentName: 'HR', year: 2026, maxDays: 6, usedDays: 1, pendingUsedDays: 0, remainingDays: 5, effectiveDate: null },
+    { userId: 'U2', employeeId: '102', fullname: 'บี', agencyName: 'SMT', departmentName: 'HR', year: 2026, maxDays: 6, usedDays: 2, pendingUsedDays: 0, remainingDays: 4, effectiveDate: null },
+    { userId: 'U3', employeeId: '103', fullname: 'ซี', agencyName: 'SMT', departmentName: 'QA', year: 2026, maxDays: 6, usedDays: 3, pendingUsedDays: 0, remainingDays: 3, effectiveDate: null }
+  ];
+
+  // Empty selection -> exports all filtered rows
+  assert.deepEqual(mod.selectExportAnnualLeaveRows(rows, []).map((r) => r.userId), ['U1', 'U2', 'U3']);
+
+  // Specific selection including a hidden/stale ID -> exports only matching visible selected rows
+  const picked = mod.selectExportAnnualLeaveRows(rows, ['U2', 'U999']);
+  assert.deepEqual(picked.map((r) => r.userId), ['U2']);
+
+  // Only stale IDs -> safely falls back to all filtered rows
+  assert.deepEqual(mod.selectExportAnnualLeaveRows(rows, ['U999']).map((r) => r.userId), ['U1', 'U2', 'U3']);
+
+  // Export detail & dept summary from selected rows only
+  const detail = mod.buildRemainingAnnualLeaveExportRows(picked);
+  const summary = mod.buildRemainingAnnualLeaveDeptSummaryRows(picked);
+  assert.equal(detail.length, 1);
+  assert.equal(detail[0]['พนักงาน'], 'บี');
+  assert.equal(summary.length, 1);
+  assert.equal(summary[0]['ฝ่าย/แผนก'], 'HR');
+  assert.equal(summary[0]['จำนวนพนักงานที่เหลือสิทธิ์ (คน)'], 1);
+  assert.equal(summary[0]['พักร้อนคงเหลือรวม (วัน)'], 4);
+});

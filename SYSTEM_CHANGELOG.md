@@ -371,9 +371,12 @@
 - **5. เมนูใหม่ SuperAdmin: “รายงานพักร้อนคงเหลือ” (`AnnualLeaveReportPage.jsx`, `annualLeaveReportExport.js`, `Sidebar.jsx`, `App.jsx`, `20261224_annual_leave_report_permission.sql`):**
   - เพิ่มสิทธิ์ `sidebarManu17` บน Supabase จริง (`SuperAdmin: true`, อื่นๆ `false`) วางต่อจาก **รายงานขาด มาสาย ใบเตือน**
   - ดึงเฉพาะพนักงานที่มีสิทธิ์พักร้อน (`max_days > 0`) และยังใช้ไม่หมด (`remainingDays > 0`) พร้อมการ์ดสรุป 4 ใบ, ค้นหา, กรองปีโควตา/หน่วยงาน/แผนก, เรียงลำดับ, รูป `64×64` ทั้ง Desktop/Mobile และ Export Excel 2 ชีต (**รายงานพักร้อนคงเหลือ** + **สรุปตามแผนก**) จัดกึ่งกลางทุกเซลล์
-- **6. ผลการตรวจสอบ:**
-  - Unit Tests (`annual-leave-report`, `attendance-score`, `sick-leave-and-user-quota`, `report-delete`, `annual-reset`, `holiday-persistence`): **42/42 passed**
-  - Production Build (`npm run build`): ผ่านเรียบร้อย (`dist/assets/index-Cb8iq7KU.js`, `3.78s`)
+- **6. Checkbox เลือก Export รายบุคคล & ปลดล็อกรอบในหน้าบันทึกมาสาย & ใบเตือน (24 ธ.ค. 2026 รอบค่ำ):**
+  - **Checkbox หน้าชื่อใน “รายงานพักร้อนคงเหลือ” (`AnnualLeaveReportPage.jsx`, `annualLeaveReportExport.js`):** เพิ่ม Checkbox รายบุคคลทั้ง Desktop/Mobile, เลือกทั้งหมดครอบคลุมทุกหน้าตามตัวกรอง (`indeterminate`), ปุ่มล้างที่เลือก และ Export เฉพาะคนที่เลือก (หรือทั้งหมดหากไม่ได้ติ๊กเลือก) ลง Excel จัดกึ่งกลางทั้ง 2 ชีต
+  - **ปลดล็อกรอบ `21/11 - 20/11` ในหน้า “บันทึกมาสาย & ใบเตือน” (`DisciplineManagementPage.jsx`, `DisciplineRecordModal.jsx`, `attendanceScoreUtils.js`):** เพิ่ม `getEmployeeAllDisciplineHistory()` แสดงประวัติทุกวันที่ (ไม่จำกัดรอบโบนัส) ให้ดู/แก้ไข/ลบได้ทันที (เช่น รายการ `22/10/2026` ในรอบปรับเงินเดือน) พร้อมแสดงคะแนนปัจจุบันทั้ง 2 รอบ (ปรับเงินเดือน + โบนัส)
+- **7. ผลการตรวจสอบ:**
+  - Unit Tests (`annual-leave-report`, `attendance-score`, `sick-leave-and-user-quota`, `report-delete`, `annual-reset`, `holiday-persistence`): **44/44 passed**
+  - Production Build (`npm run build`): ผ่านเรียบร้อย (`dist/assets/index-DtmWvD5H.js`, `5.20s`)
 
 ## 🔮 4. แผนงานและพิมพ์เขียวการปรับปรุงในอนาคต (Future Roadmap & Notification Blueprint)
 

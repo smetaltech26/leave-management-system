@@ -446,6 +446,103 @@ export const getDisciplineAbsentDays = (rec, holidays = []) => {
 };
 
 /**
+ * ดึงประวัติมาสาย ขาดงาน ใบเตือน และพักงานทั้งหมดของพนักงาน (ไม่จำกัดรอบวันที่)
+ * ใช้ในหน้าบันทึกมาสาย & ใบเตือน และ Modal เพื่อให้ SuperAdmin ดู/แก้ไข/ลบรายการได้ทุกวันที่
+ * (ยังคงตัดซ้ำ Option A กับใบลาขาดงาน/พักงานที่ Approved แล้ว)
+ */
+export const getEmployeeAllDisciplineHistory = ({
+  userId,
+  requests = [],
+  disciplineRecords = [],
+  holidays = []
+}) => {
+  if (!userId) {
+    return {
+      records: [],
+      dedupedLeaveAbsences: [],
+      dedupedLeaveSuspensions: [],
+      counts: {
+        lateCount: 0,
+        absentDays: 0,
+        verbalWarningCount: 0,
+        writtenWarningCount: 0,
+        totalWarningCount: 0,
+        suspensionCount: 0,
+        totalHistoryCount: 0
+      }
+    };
+  }
+
+  const records = (disciplineRecords || [])
+    .filter((rec) => rec && rec.user_id === userId)
+    .sort((a, b) => {
+      const dateCmp = normalizeIsoDate(b.record_date).localeCompare(normalizeIsoDate(a.record_date));
+      if (dateCmp !== 0) return dateCmp;
+      return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+    });
+
+  const leaveAbsences = [];
+  const leaveSuspensions = [];
+  for (const req of requests || []) {
+    if (!req || req.user_id !== userId) continue;
+    if (String(req.status || '').toLowerCase() !== 'approved') continue;
+    const category = classifyLeaveTypeForScore(req.leave_type, req.attachments);
+    if (category === 'absent') leaveAbsences.push(req);
+    else if (category === 'suspension') leaveSuspensions.push(req);
+  }
+
+  const disciplineAbsences = records.filter((r) => r.record_type === 'absent');
+  const disciplineSuspensions = records.filter((r) => r.record_type === 'suspension');
+
+  const dedupedLeaveAbsences = leaveAbsences.filter((req) => {
+    const reqStart = req.date_start;
+    const reqEnd = req.date_end || req.date_start;
+    return !disciplineAbsences.some((rec) =>
+      areDateRangesOverlapping(reqStart, reqEnd, rec.record_date, rec.end_date || rec.record_date)
+    );
+  });
+
+  const dedupedLeaveSuspensions = leaveSuspensions.filter((req) => {
+    const reqStart = req.date_start;
+    const reqEnd = req.date_end || req.date_start;
+    return !disciplineSuspensions.some((rec) =>
+      areDateRangesOverlapping(reqStart, reqEnd, rec.record_date, rec.end_date || rec.record_date)
+    );
+  });
+
+  const lateCount = records.filter((r) => r.record_type === 'late').length;
+  const verbalWarningCount = records.filter((r) => r.record_type === 'verbal_warning').length;
+  const writtenWarningCount = records.filter((r) => r.record_type === 'written_warning').length;
+  const totalWarningCount = verbalWarningCount + writtenWarningCount;
+  const disciplineAbsentDays = disciplineAbsences.reduce(
+    (sum, rec) => sum + getDisciplineAbsentDays(rec, holidays),
+    0
+  );
+  const leaveOnlyAbsentDays = dedupedLeaveAbsences.reduce(
+    (sum, req) => sum + Math.max(0, Number(req.leave_duration) || 0),
+    0
+  );
+  const absentDays = round2(disciplineAbsentDays + leaveOnlyAbsentDays);
+  const suspensionCount = disciplineSuspensions.length + dedupedLeaveSuspensions.length;
+  const totalHistoryCount = records.length + dedupedLeaveAbsences.length + dedupedLeaveSuspensions.length;
+
+  return {
+    records,
+    dedupedLeaveAbsences,
+    dedupedLeaveSuspensions,
+    counts: {
+      lateCount,
+      absentDays,
+      verbalWarningCount,
+      writtenWarningCount,
+      totalWarningCount,
+      suspensionCount,
+      totalHistoryCount
+    }
+  };
+};
+
+/**
  * คำนวณคะแนนขาด ลา มาสาย และใบเตือนของพนักงานในรอบประเมินที่ระบุ
  * สำคัญ: ไม่ตัดใบลาที่ exclude_from_quota === true ออก เพื่อให้ใบลา 21 พ.ย.–31 ธ.ค.
  * ที่เก็บรักษาไว้หลังกดรีเซ็ตขึ้นปีใหม่ยังคงถูกนำมาคิดคะแนนครบถ้วน

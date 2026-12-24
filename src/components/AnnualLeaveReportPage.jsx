@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Luggage,
   Search,
@@ -16,6 +16,7 @@ import { formatDateDMY } from '../lib/leaveTypeUtils';
 import {
   getAvailableAnnualLeaveYears,
   buildRemainingAnnualLeaveRows,
+  selectExportAnnualLeaveRows,
   buildRemainingAnnualLeaveExportRows,
   buildRemainingAnnualLeaveDeptSummaryRows,
   computeExcelColWidths
@@ -57,6 +58,10 @@ export default function AnnualLeaveReportPage({
   const [deptFilter, setDeptFilter] = useState('all');
   const [sortBy, setSortBy] = useState('remaining_desc');
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedUserIds, setSelectedUserIds] = useState([]);
+
+  const selectAllRef = useRef(null);
+  const mobileSelectAllRef = useRef(null);
 
   useEffect(() => {
     if (!availableYears.includes(Number(selectedYear))) {
@@ -136,6 +141,36 @@ export default function AnnualLeaveReportPage({
     setCurrentPage(1);
   }, [searchTerm, agencyFilter, deptFilter, sortBy, selectedYear]);
 
+  useEffect(() => {
+    setSelectedUserIds([]);
+  }, [selectedYear]);
+
+  const visibleSelectedIds = useMemo(() => {
+    const allowed = new Set(filteredRows.map((r) => r.userId));
+    return selectedUserIds.filter((id) => allowed.has(id));
+  }, [selectedUserIds, filteredRows]);
+
+  const selectedSet = useMemo(() => new Set(visibleSelectedIds), [visibleSelectedIds]);
+  const allSelected = filteredRows.length > 0 && visibleSelectedIds.length === filteredRows.length;
+
+  useEffect(() => {
+    [selectAllRef, mobileSelectAllRef].forEach((ref) => {
+      if (ref.current) {
+        ref.current.indeterminate = visibleSelectedIds.length > 0 && !allSelected;
+      }
+    });
+  }, [visibleSelectedIds.length, allSelected]);
+
+  const toggleOne = (userId) => {
+    setSelectedUserIds((prev) =>
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
+    );
+  };
+
+  const toggleAll = () => {
+    setSelectedUserIds(allSelected ? [] : filteredRows.map((r) => r.userId));
+  };
+
   const stats = useMemo(() => {
     return filteredRows.reduce(
       (acc, row) => {
@@ -166,10 +201,11 @@ export default function AnnualLeaveReportPage({
   };
 
   const handleExport = () => {
-    if (filteredRows.length === 0) return;
+    const targetRows = selectExportAnnualLeaveRows(filteredRows, visibleSelectedIds);
+    if (targetRows.length === 0) return;
 
-    const detailRows = buildRemainingAnnualLeaveExportRows(filteredRows);
-    const summaryRows = buildRemainingAnnualLeaveDeptSummaryRows(filteredRows);
+    const detailRows = buildRemainingAnnualLeaveExportRows(targetRows);
+    const summaryRows = buildRemainingAnnualLeaveDeptSummaryRows(targetRows);
 
     const workbook = XLSX.utils.book_new();
     const detailSheet = XLSX.utils.json_to_sheet(detailRows);
@@ -182,7 +218,10 @@ export default function AnnualLeaveReportPage({
       XLSX.utils.book_append_sheet(workbook, summarySheet, 'สรุปตามแผนก');
     }
 
-    const fileName = `รายงานพักร้อนคงเหลือ_ปี${reportData.year}.xlsx`;
+    const fileName =
+      visibleSelectedIds.length > 0
+        ? `รายงานพักร้อนคงเหลือ_ปี${reportData.year}_เลือก${targetRows.length}คน.xlsx`
+        : `รายงานพักร้อนคงเหลือ_ปี${reportData.year}.xlsx`;
     downloadCenteredWorkbook(XLSX, workbook, fileName);
   };
 
@@ -207,7 +246,11 @@ export default function AnnualLeaveReportPage({
           className="self-start sm:self-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
         >
           <Download className="w-4 h-4" aria-hidden="true" />
-          <span>Export Excel</span>
+          <span>
+            {visibleSelectedIds.length > 0
+              ? `Export ที่เลือก (${visibleSelectedIds.length} คน)`
+              : `Export Excel (${filteredRows.length} คน)`}
+          </span>
         </button>
       </div>
 
@@ -357,11 +400,52 @@ export default function AnnualLeaveReportPage({
           </div>
         </div>
 
+        {/* Selection Status Strip */}
+        <div className="px-4 py-3 text-xs sm:text-sm text-[var(--text-muted)] border-b border-slate-200 dark:border-[var(--card-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="tabular-nums">
+              เลือก <strong className="text-[var(--text-main)]">{visibleSelectedIds.length}</strong> จาก{' '}
+              <strong className="text-[var(--text-main)]">{filteredRows.length}</strong> คน — หากไม่ได้ติ๊กเลือกจะ Export ทั้งหมดตามตัวกรอง (เลือกทั้งหมดครอบคลุมทุกหน้า)
+            </span>
+            {visibleSelectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedUserIds([])}
+                className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+              >
+                ล้างที่เลือก
+              </button>
+            )}
+          </div>
+          <label className="md:hidden inline-flex items-center gap-2.5 min-h-[40px] font-semibold text-[var(--text-main)] cursor-pointer">
+            <input
+              ref={mobileSelectAllRef}
+              type="checkbox"
+              checked={allSelected}
+              onChange={toggleAll}
+              disabled={filteredRows.length === 0}
+              className="w-5 h-5 accent-emerald-600 cursor-pointer"
+            />
+            <span>เลือกทั้งหมดตามตัวกรอง</span>
+          </label>
+        </div>
+
         {/* Desktop Table */}
         <div className="overflow-x-auto hidden md:block">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/50 text-[var(--text-main)] border-b border-slate-200 dark:border-[var(--card-border)] text-sm">
+                <th className="py-4 pl-4 pr-2 w-12 text-center">
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    disabled={filteredRows.length === 0}
+                    aria-label="เลือกพนักงานทั้งหมดตามตัวกรอง"
+                    className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                  />
+                </th>
                 <th className="py-4 pr-4 pl-[92px] font-bold">พนักงาน</th>
                 <th className="py-4 px-4 font-bold text-center whitespace-nowrap">รหัสพนักงาน</th>
                 <th className="py-4 px-4 font-bold text-center whitespace-nowrap">สิทธิ์พักร้อน</th>
@@ -373,13 +457,31 @@ export default function AnnualLeaveReportPage({
             <tbody className="divide-y divide-slate-100 dark:divide-[var(--card-border)]">
               {displayedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-sm font-semibold text-[var(--text-muted)]">
+                  <td colSpan={7} className="py-12 text-center text-sm font-semibold text-[var(--text-muted)]">
                     ไม่พบพนักงานที่เหลือวันพักร้อนตามเงื่อนไขที่เลือก
                   </td>
                 </tr>
               ) : (
-                displayedRows.map((row) => (
-                  <tr key={row.userId} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/20 transition-colors">
+                displayedRows.map((row) => {
+                  const isSelected = selectedSet.has(row.userId);
+                  return (
+                  <tr
+                    key={row.userId}
+                    className={`transition-colors ${
+                      isSelected
+                        ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
+                        : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/20'
+                    }`}
+                  >
+                    <td className="py-3.5 pl-4 pr-2 text-center">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleOne(row.userId)}
+                        aria-label={`เลือก ${row.fullname}`}
+                        className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                      />
+                    </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3.5">
                         <img
@@ -442,7 +544,8 @@ export default function AnnualLeaveReportPage({
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -455,9 +558,23 @@ export default function AnnualLeaveReportPage({
               ไม่พบพนักงานที่เหลือวันพักร้อนตามเงื่อนไขที่เลือก
             </div>
           ) : (
-            displayedRows.map((row) => (
-              <div key={row.userId} className="p-4 space-y-3.5">
-                <div className="flex items-center gap-3.5">
+            displayedRows.map((row) => {
+              const isSelected = selectedSet.has(row.userId);
+              return (
+              <div
+                key={row.userId}
+                className={`p-4 space-y-3.5 transition-colors ${
+                  isSelected ? 'bg-emerald-50/50 dark:bg-emerald-950/20' : ''
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    onChange={() => toggleOne(row.userId)}
+                    aria-label={`เลือก ${row.fullname}`}
+                    className="w-5 h-5 accent-emerald-600 cursor-pointer shrink-0"
+                  />
                   <img
                     src={row.avatarUrl || getAvatarFallback(row.fullname)}
                     alt=""
@@ -521,7 +638,8 @@ export default function AnnualLeaveReportPage({
                   )}
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
 

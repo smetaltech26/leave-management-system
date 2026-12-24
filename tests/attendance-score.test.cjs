@@ -467,3 +467,40 @@ test('salary review evaluation cycle strictly follows 21/03 to 20/03 and scores 
   assert.equal(bonusResult.totalDeduction, 1);
   assert.equal(bonusResult.finalScore, 99);
 });
+
+test('getEmployeeAllDisciplineHistory returns entries across all dates without cycle cutoff and deduplicates Option A overlaps', async () => {
+  const utils = await loadEsm('src/lib/attendanceScoreUtils.js');
+
+  const disciplineRecords = [
+    // Outside 21/11-20/11 bonus cycle (22/10/2026) -> MUST still appear!
+    { id: 'd-oct', user_id: 'U-ALL', record_type: 'absent', record_date: '2026-10-22', note: 'test' },
+    // Inside current bonus cycle (24/12/2026) -> MUST also appear!
+    { id: 'd-dec', user_id: 'U-ALL', record_type: 'late', record_date: '2026-12-24', late_time: '08:20:00', note: 'รถติด' },
+    // Other user -> excluded
+    { id: 'd-other', user_id: 'U-OTHER', record_type: 'verbal_warning', record_date: '2026-12-20', note: 'คนอื่น' }
+  ];
+
+  const requests = [
+    // Overlaps d-oct -> deduplicated
+    { id: 'LEV-OVLP', user_id: 'U-ALL', leave_type: 'ขาดงาน', date_start: '2026-10-22', date_end: '2026-10-22', leave_duration: 1, status: 'Approved' },
+    // Separate suspension -> included
+    { id: 'LEV-SUSP', user_id: 'U-ALL', leave_type: 'พักงาน', date_start: '2026-08-10', date_end: '2026-08-10', leave_duration: 1, status: 'Approved' },
+    // Rejected -> ignored
+    { id: 'LEV-REJ', user_id: 'U-ALL', leave_type: 'ขาดงาน', date_start: '2026-09-01', date_end: '2026-09-01', leave_duration: 1, status: 'Rejected' }
+  ];
+
+  const res = utils.getEmployeeAllDisciplineHistory({
+    userId: 'U-ALL',
+    requests,
+    disciplineRecords
+  });
+
+  assert.equal(res.records.length, 2);
+  assert.deepEqual(res.records.map((r) => r.id), ['d-dec', 'd-oct']);
+  assert.equal(res.dedupedLeaveAbsences.length, 0);
+  assert.equal(res.dedupedLeaveSuspensions.length, 1);
+  assert.equal(res.counts.lateCount, 1);
+  assert.equal(res.counts.absentDays, 1);
+  assert.equal(res.counts.suspensionCount, 1);
+  assert.equal(res.counts.totalHistoryCount, 3);
+});

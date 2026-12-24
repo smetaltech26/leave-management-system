@@ -12,7 +12,6 @@ import {
   Trash2,
   Loader2,
   AlertCircle,
-  CalendarRange,
   RotateCcw,
   Paperclip,
   Upload,
@@ -26,15 +25,16 @@ import {
   getDisciplineTypeMeta,
   getBangkokTodayIso,
   calculateAttendanceScore,
+  getEmployeeAllDisciplineHistory,
+  getCurrentScoreCycle,
+  getCurrentSalaryScoreCycle,
   formatScoreNumber,
   formatCycleDateDMY,
   formatLateTime,
   areDateRangesOverlapping,
   calculateWorkingDaysInRange,
   getDisciplineAbsentDays,
-  formatDayPeriodSuffix,
-  isDateInScoreCycle,
-  getScoreCycleForDate
+  formatDayPeriodSuffix
 } from '../../lib/attendanceScoreUtils';
 
 const TYPE_ICONS = {
@@ -49,7 +49,6 @@ export default function DisciplineRecordModal({
   isOpen,
   onClose,
   employee,
-  cycle,
   requests = [],
   holidays = [],
   disciplineRecords = [],
@@ -98,9 +97,7 @@ export default function DisciplineRecordModal({
   const resetForm = (nextType = 'late') => {
     setEditingRecord(null);
     setSelectedType(nextType);
-    const today = getBangkokTodayIso();
-    const defaultDate = isDateInScoreCycle(today, cycle) ? today : cycle?.startDate || today;
-    setRecordDate(defaultDate);
+    setRecordDate(getBangkokTodayIso());
     setLateTime('08:15');
     setEndDate('');
     setDayPeriod('Full');
@@ -204,7 +201,7 @@ export default function DisciplineRecordModal({
     if (isOpen && employee) {
       resetForm('late');
     }
-  }, [isOpen, employee?.id, cycle?.key]);
+  }, [isOpen, employee?.id]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -217,16 +214,40 @@ export default function DisciplineRecordModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, isSubmitting, onClose]);
 
-  const scoreData = useMemo(() => {
+  const salaryCycle = useMemo(() => getCurrentSalaryScoreCycle(), []);
+  const bonusCycle = useMemo(() => getCurrentScoreCycle(), []);
+
+  const history = useMemo(() => {
+    if (!employee) return null;
+    return getEmployeeAllDisciplineHistory({
+      userId: employee.id,
+      requests,
+      disciplineRecords,
+      holidays
+    });
+  }, [employee, requests, disciplineRecords, holidays]);
+
+  const salaryScore = useMemo(() => {
     if (!employee) return null;
     return calculateAttendanceScore({
       userId: employee.id,
       requests,
       disciplineRecords,
       holidays,
-      cycle
+      cycle: salaryCycle
     });
-  }, [employee, requests, disciplineRecords, holidays, cycle]);
+  }, [employee, requests, disciplineRecords, holidays, salaryCycle]);
+
+  const bonusScore = useMemo(() => {
+    if (!employee) return null;
+    return calculateAttendanceScore({
+      userId: employee.id,
+      requests,
+      disciplineRecords,
+      holidays,
+      cycle: bonusCycle
+    });
+  }, [employee, requests, disciplineRecords, holidays, bonusCycle]);
 
   const approvedAbsentLeaves = useMemo(() => {
     if (!employee) return [];
@@ -287,16 +308,13 @@ export default function DisciplineRecordModal({
     return '';
   }, [isDateRangeType, typeRangeLabel, recordDate, endDate, rangeCalendarInfo]);
 
-  if (!isOpen || !employee || !scoreData) return null;
+  if (!isOpen || !employee || !history || !salaryScore || !bonusScore) return null;
 
   const activeMeta = getDisciplineTypeMeta(selectedType);
   const agencyName = agencies?.find((a) => a.id === employee.agency_id)?.name || employee.agency_id || '-';
   const deptName = departments?.find((d) => d.id === employee.department_id)?.name || employee.department_id || '-';
 
-  const isTargetInSelectedCycle = isDateInScoreCycle(recordDate, cycle);
-  const targetCycleIfOutside = !isTargetInSelectedCycle && recordDate ? getScoreCycleForDate(recordDate) : null;
-
-  // คำนวณตัวอย่างคะแนนก่อน-หลังหัก
+  // คำนวณอัตราหักคะแนนของรายการนี้
   const effectiveAbsentDays = (() => {
     if (selectedType !== 'absent' || !rangeCalendarInfo) return 0;
     if (isSingleDayAbsent && rangeCalendarInfo.workingDays === 1 && (dayPeriod === 'Morning' || dayPeriod === 'Afternoon')) {
@@ -310,29 +328,6 @@ export default function DisciplineRecordModal({
       return rangeCalendarInfo ? effectiveAbsentDays * activeMeta.penalty : activeMeta.penalty;
     }
     return activeMeta.penalty;
-  })();
-
-  const previewAfterScore = (() => {
-    if (!isTargetInSelectedCycle) return scoreData.finalScore;
-    if (editingRecord) {
-      const oldMeta = getDisciplineTypeMeta(editingRecord.record_type);
-      const oldWasInCycle = isDateInScoreCycle(editingRecord.record_date, cycle);
-      const oldPenalty = editingRecord.record_type === 'absent'
-        ? getDisciplineAbsentDays(editingRecord, holidays) * oldMeta.penalty
-        : oldMeta.penalty;
-      const delta = newPenaltyAmount - (oldWasInCycle ? oldPenalty : 0);
-      return Math.max(0, Math.round((scoreData.maxScore - (scoreData.totalDeduction + delta) + Number.EPSILON) * 100) / 100);
-    }
-    if (selectedType === 'suspension' && overlappingLeaveNotice) {
-      // วันที่ทับซ้อนกับใบลาพักงานเดิม จะไม่หักคะแนนซ้ำ (Option A)
-      return scoreData.finalScore;
-    }
-    if (selectedType === 'absent' && overlappingLeaveNotice) {
-      const leaveDays = Math.max(0, Number(overlappingLeaveNotice.leave_duration) || 0);
-      const delta = newPenaltyAmount - leaveDays * activeMeta.penalty;
-      return Math.max(0, Math.round((scoreData.maxScore - (scoreData.totalDeduction + delta) + Number.EPSILON) * 100) / 100);
-    }
-    return Math.max(0, Math.round((scoreData.maxScore - (scoreData.totalDeduction + newPenaltyAmount) + Number.EPSILON) * 100) / 100);
   })();
 
   const handleStartEdit = (rec) => {
@@ -474,7 +469,7 @@ export default function DisciplineRecordModal({
     }
   };
 
-  const totalHistoryCount = scoreData.cycleDisciplineRecords.length + scoreData.dedupedLeaveAbsences.length + scoreData.dedupedLeaveSuspensions.length;
+  const totalHistoryCount = history.counts.totalHistoryCount;
 
   return createPortal(
     <div
@@ -523,12 +518,11 @@ export default function DisciplineRecordModal({
                 {employee.employee_id ? `รหัส ${employee.employee_id} • ` : ''}{agencyName} / {deptName}
               </p>
               <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold border tabular-nums ${scoreData.tone.badgeClass}`}>
-                  คะแนน {formatScoreNumber(scoreData.finalScore)} / 100
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold border tabular-nums bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30">
+                  ปรับเงินเดือน {formatScoreNumber(salaryScore.finalScore)} / 100
                 </span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] tabular-nums">
-                  <CalendarRange className="w-3 h-3" aria-hidden="true" />
-                  {cycle.label}
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold border tabular-nums bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30">
+                  โบนัส {formatScoreNumber(bonusScore.finalScore)} / 100
                 </span>
               </div>
             </div>
@@ -869,29 +863,15 @@ export default function DisciplineRecordModal({
               </div>
             )}
 
-            {/* Outside Cycle Notice */}
-            {targetCycleIfOutside && (
-              <div className="rounded-xl p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                <span>
-                  วันที่ที่เลือกอยู่นอกรอบที่เปิดดูอยู่ — รายการนี้จะไปหักคะแนนในรอบ <strong>{targetCycleIfOutside.label}</strong>
-                </span>
-              </div>
-            )}
-
-            {/* Live Score Impact Preview */}
+            {/* Deduction Preview (Cycle-agnostic) */}
             <div className="rounded-xl px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[var(--text-muted)]">
-                ผลต่อคะแนนรอบ {cycle.shortLabel}:
+                อัตราหักคะแนนของรายการนี้:
               </span>
-              <span className="font-extrabold tabular-nums text-[var(--text-main)]">
-                {formatScoreNumber(scoreData.finalScore)} →{' '}
-                <span className={previewAfterScore < scoreData.finalScore ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}>
-                  {formatScoreNumber(previewAfterScore)} คะแนน
-                </span>
-                {isTargetInSelectedCycle && !editingRecord && !(selectedType === 'suspension' && overlappingLeaveNotice) && !(selectedType === 'absent' && overlappingLeaveNotice) && (
-                  <span className="ml-1.5 text-rose-600 dark:text-rose-400">(-{formatScoreNumber(newPenaltyAmount)})</span>
-                )}
+              <span className="font-extrabold tabular-nums text-rose-600 dark:text-rose-400">
+                {!editingRecord && overlappingLeaveNotice && selectedType === 'suspension'
+                  ? 'ไม่หักซ้ำ (ซ้อนกับใบลาพักงานเดิม)'
+                  : `-${formatScoreNumber(newPenaltyAmount)} คะแนน`}
               </span>
             </div>
 
@@ -903,19 +883,19 @@ export default function DisciplineRecordModal({
             )}
           </form>
 
-          {/* Employee History in Selected Cycle */}
+          {/* Employee All-Date History */}
           <div className="space-y-2.5">
             <h4 className="text-sm font-extrabold text-[var(--text-main)]">
-              ประวัติในรอบ {cycle.label} ({totalHistoryCount} รายการ)
+              ประวัติทั้งหมดของพนักงาน ({totalHistoryCount} รายการ)
             </h4>
 
             {totalHistoryCount === 0 ? (
               <div className="rounded-xl p-5 text-center border border-dashed border-slate-300 dark:border-slate-700 text-xs text-[var(--text-muted)]">
-                ยังไม่มีประวัติมาสาย ใบเตือน หรือพักงานในรอบนี้
+                ยังไม่มีประวัติมาสาย ขาดงาน ใบเตือน หรือพักงาน
               </div>
             ) : (
               <div className="space-y-2">
-                {scoreData.cycleDisciplineRecords.map((rec) => {
+                {history.records.map((rec) => {
                   const meta = getDisciplineTypeMeta(rec.record_type);
                   const isEditingThis = editingRecord?.id === rec.id;
                   const isRangeRec = rec.record_type === 'suspension' || rec.record_type === 'absent';
@@ -1006,7 +986,7 @@ export default function DisciplineRecordModal({
                   );
                 })}
 
-                {scoreData.dedupedLeaveAbsences.map((req) => (
+                {history.dedupedLeaveAbsences.map((req) => (
                   <div
                     key={`leave-abs-${req.id}`}
                     className="rounded-xl p-3 border bg-slate-50 dark:bg-slate-800/30 border-slate-200 dark:border-slate-700/70 flex items-start justify-between gap-3"
@@ -1035,7 +1015,7 @@ export default function DisciplineRecordModal({
                   </div>
                 ))}
 
-                {scoreData.dedupedLeaveSuspensions.map((req) => (
+                {history.dedupedLeaveSuspensions.map((req) => (
                   <div
                     key={`leave-${req.id}`}
                     className="rounded-xl p-3 border bg-slate-50 dark:bg-slate-800/30 border-slate-200 dark:border-slate-700/70 flex items-start justify-between gap-3"

@@ -1,7 +1,7 @@
 # 📘 ระบบลางานออนไลน์ (Leave Management System - S Metal Tech)
 ## 📝 เอกสารประวัติการพัฒนา สถาปัตยกรรมระบบ และบันทึกการแก้ไข (System Changelog & Architecture)
 
-> **บันทึกข้อมูลล่าสุดเมื่อ:** 24 ธันวาคม 2026 (เพิ่มรอบประเมินปรับเงินเดือน `21/03-20/03` คู่กับโบนัส `21/11-20/11`, รีดีไซน์ Dashboard คะแนนเป็น Dual Compact Hero Cards + Expandable Detail, ปรับ Danger Zone ปุ่ม 1 & 2 ให้เก็บข้อมูลตั้งแต่ `21/03`, กรองประวัติหน้าแรกเฉพาะปีปัจจุบัน, เพิ่มเมนู SuperAdmin `รายงานพักร้อนคงเหลือ` + Export Excel จัดกึ่งกลาง, เพิ่มปุ่มเปิด/ปิดการแสดงผล Dashboard คะแนน 2 บล็อกใน `สิทธิการใช้งาน` (`dashboardScoreSalary`, `dashboardScoreBonus`) และขยายรูป/ตัวอักษรอ่านง่ายขึ้น — **Deploy Production แล้ว 24 ธ.ค. 2026**)<br>
+> **บันทึกข้อมูลล่าสุดเมื่อ:** 24 ธันวาคม 2026 (เพิ่มรอบประเมินปรับเงินเดือน `21/03-20/03` คู่กับโบนัส `21/11-20/11`, รีดีไซน์ Dashboard คะแนนเป็น Dual Compact Hero Cards + Expandable Detail, ปรับ Danger Zone ปุ่ม 1 & 2 ให้เก็บข้อมูลตั้งแต่ `21/03`, กรองประวัติหน้าแรกเฉพาะปีปัจจุบัน, เพิ่มเมนู SuperAdmin `รายงานพักร้อนคงเหลือ` + Export Excel จัดกึ่งกลาง + ล็อกแสดงเฉพาะปีโควตาปัจจุบัน, เพิ่มปุ่มเปิด/ปิดการแสดงผล Dashboard คะแนน 2 บล็อกใน `สิทธิการใช้งาน` (`dashboardScoreSalary`, `dashboardScoreBonus`), แสดงโควต้าพื้นที่ Supabase Free Plan (DB/Storage) ในหน้าตั้งค่าระบบ และขยายรูป/ตัวอักษรอ่านง่ายขึ้น — **Deploy Production แล้ว 24 ธ.ค. 2026**)<br>
 > **จัดทำโดย:** แอ๊น (Antigravity AI Assistant) ร่วมกับ พี่ต้น (P'Ton)  
 > **สำหรับ:** พี่ต้น, น้องจ๊ะ (Codex), น้องแอ๊น (Antigravity) และทีมพัฒนาในอนาคต<br>
 > **อัปเดตบันทึกหน้า Login โดย:** จ๊ะ (Codex) วันที่ 9 พฤศจิกายน 2026<br>
@@ -353,7 +353,7 @@
 
 ### 🔹 24 ธันวาคม 2026: รีดีไซน์ Dashboard คะแนน 2 รอบ (ปรับเงินเดือน + โบนัส), รีเซ็ตเก็บข้อมูลตั้งแต่ 21 มี.ค., เมนูรายงานพักร้อนคงเหลือ, สิทธิ์เปิด/ปิด Dashboard และปรับ UI/ตัวอักษร (Deploy Production แล้ว)
 
-- **สถานะ:** บันทึกไว้ใน Git `main`, ติดตั้ง SQL Migrations เพิ่ม 3 ไฟล์บน Supabase (`jkndpfqefprfrnftqqxs` — รวม 8 ไฟล์ในรอบงานนี้), **Push ขึ้น `origin/main` และ Deploy GitHub Pages เรียบร้อยแล้ว**
+- **สถานะ:** บันทึกไว้ใน Git `main`, ติดตั้ง SQL Migrations เพิ่ม 4 ไฟล์บน Supabase (`jkndpfqefprfrnftqqxs` — รวม 9 ไฟล์ในรอบงานนี้), **Push ขึ้น `origin/main` และ Deploy GitHub Pages เรียบร้อยแล้ว**
 - **1. ปรับความกว้างเมนู, ขนาดรูปโปรไฟล์ และขนาดตัวอักษร (`Sidebar.jsx`, `DisciplineManagementPage.jsx`, `ReportPage.jsx`, `DisciplineReportPage.jsx`, `AttendanceScoreSection.jsx`):**
   - ขยาย Sidebar Desktop ตอน hover (`hover:w-64` → `hover:w-72`, `text-[15px]`) ไม่ให้ชื่อเมนู **`รายงานขาด มาสาย ใบเตือน`** ถูกตัดข้อความ
   - ขยายรูปโปรไฟล์พนักงานใน **บันทึกมาสาย & ใบเตือน** (`w-14 h-14`), **รายงานการลา** และ **รายงานขาด มาสาย ใบเตือน** (`w-16 h-16`)

@@ -14,7 +14,7 @@ import * as XLSX from 'xlsx';
 import { formatScoreNumber } from '../lib/attendanceScoreUtils';
 import { formatDateDMY } from '../lib/leaveTypeUtils';
 import {
-  getAvailableAnnualLeaveYears,
+  getCurrentAnnualLeaveReportYear,
   buildRemainingAnnualLeaveRows,
   selectExportAnnualLeaveRows,
   buildRemainingAnnualLeaveExportRows,
@@ -47,12 +47,11 @@ export default function AnnualLeaveReportPage({
   agencies = [],
   departments = []
 }) {
-  const availableYears = useMemo(
-    () => getAvailableAnnualLeaveYears(userPolicies),
+  const activeYear = useMemo(
+    () => getCurrentAnnualLeaveReportYear(userPolicies),
     [userPolicies]
   );
 
-  const [selectedYear, setSelectedYear] = useState(() => availableYears[0]);
   const [searchTerm, setSearchTerm] = useState('');
   const [agencyFilter, setAgencyFilter] = useState('all');
   const [deptFilter, setDeptFilter] = useState('all');
@@ -63,12 +62,6 @@ export default function AnnualLeaveReportPage({
   const selectAllRef = useRef(null);
   const mobileSelectAllRef = useRef(null);
 
-  useEffect(() => {
-    if (!availableYears.includes(Number(selectedYear))) {
-      setSelectedYear(availableYears[0]);
-    }
-  }, [availableYears, selectedYear]);
-
   const reportData = useMemo(
     () =>
       buildRemainingAnnualLeaveRows({
@@ -77,9 +70,9 @@ export default function AnnualLeaveReportPage({
         requests,
         agencies,
         departments,
-        year: selectedYear
+        year: activeYear
       }),
-    [users, userPolicies, requests, agencies, departments, selectedYear]
+    [users, userPolicies, requests, agencies, departments, activeYear]
   );
 
   const agencyOptions = useMemo(() => {
@@ -139,11 +132,11 @@ export default function AnnualLeaveReportPage({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, agencyFilter, deptFilter, sortBy, selectedYear]);
+  }, [searchTerm, agencyFilter, deptFilter, sortBy, activeYear]);
 
   useEffect(() => {
     setSelectedUserIds([]);
-  }, [selectedYear]);
+  }, [activeYear]);
 
   const visibleSelectedIds = useMemo(() => {
     const allowed = new Set(filteredRows.map((r) => r.userId));
@@ -230,9 +223,12 @@ export default function AnnualLeaveReportPage({
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl md:text-2xl font-extrabold text-[var(--text-main)] flex items-center gap-2.5 tracking-tight">
+          <h2 className="text-xl md:text-2xl font-extrabold text-[var(--text-main)] flex flex-wrap items-center gap-2.5 tracking-tight">
             <Luggage className="w-6 h-6 text-amber-500 shrink-0" aria-hidden="true" />
             <span>รายงานพักร้อนคงเหลือ</span>
+            <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30 tabular-nums">
+              ปี {reportData.year}
+            </span>
           </h2>
           <p className="text-sm text-[var(--text-muted)] mt-1">
             แสดงเฉพาะพนักงานที่ยังใช้วันลาพักร้อนตามโควตาไม่หมด ประจำปี {reportData.year}
@@ -328,20 +324,6 @@ export default function AnnualLeaveReportPage({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <div>
-                <label htmlFor="annual-report-year" className="sr-only">ปีโควตา</label>
-                <select
-                  id="annual-report-year"
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(Number(e.target.value))}
-                  className="px-3 py-2.5 min-h-[42px] bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-[var(--text-main)] focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                >
-                  {availableYears.map((yr) => (
-                    <option key={yr} value={yr}>ปี {yr}</option>
-                  ))}
-                </select>
-              </div>
-
               <div>
                 <label htmlFor="annual-report-agency" className="sr-only">หน่วยงาน</label>
                 <select

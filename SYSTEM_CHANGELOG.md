@@ -381,9 +381,11 @@
 - **8. แสดงโควต้าพื้นที่ Supabase Free Plan (Database + File Storage) ในหน้าตั้งค่าระบบ (`20261224_supabase_usage_rpc.sql`, `supabaseUsageUtils.js`, `supabaseApi.js`, `SettingsPage.jsx`, `tests/supabase-usage.test.cjs`):**
   - เพิ่ม SQL RPC แบบ Read-only `public.lms_get_supabase_usage()` (ล็อกสิทธิ์เฉพาะ `SuperAdmin` และ `Admin`, ทดสอบจำลองสิทธิ์ `SuperAdmin`/`Admin`/`User`/`anon` ผ่านครบ) และติดตั้งบน Supabase จริงแล้ว
   - เพิ่ม `fetchSupabaseUsage()` และการ์ดโควต้า 2 ใบใต้กล่อง **สถานะการเชื่อมต่อ Supabase Database** แสดงยอดใช้ไป / โควต้า (`500 MB` DB, `1 GB` Storage) / คงเหลือ / Progress Bar เปลี่ยนสีเตือนอัตโนมัติ, แยกยอด `attachments` กับ `avatars`, ปุ่มรีเฟรชโควต้า และรีเฟรชอัตโนมัติหลังรีเซ็ตปีใหม่หรือลบไฟล์ใน Danger Zone
-- **9. ผลการตรวจสอบ:**
-  - Unit Tests (`supabase-usage`, `annual-leave-report`, `attendance-score`, `sick-leave-and-user-quota`, `report-delete`, `annual-reset`, `holiday-persistence`): **48/48 passed**
-  - Production Build (`npm run build`): ผ่านเรียบร้อย (`dist/assets/index-WhQDErV2.js`, `3.88s`)
+- **9. ล็อกหน้า “รายงานพักร้อนคงเหลือ” ให้แสดงเฉพาะปีโควตาปัจจุบัน (`annualLeaveReportExport.js`, `AnnualLeaveReportPage.jsx`, `tests/annual-leave-report.test.cjs`):**
+  - เพิ่ม `getCurrentAnnualLeaveReportYear()` แสดงเฉพาะปีโควตาล่าสุดที่มีใน `user_policies` (และใช้ปีปัจจุบันตามเวลาไทยหากยังไม่มีโควตา) พร้อมถอด Dropdown เลือกปีเก่าออกและแสดงป้าย `ปี YYYY` แบบอ่านอย่างเดียวข้างหัวข้อ เพื่อไม่ให้สับสนกับข้อมูลปีเก่าที่ถูกลบบางส่วนหลังรีเซ็ตขึ้นปีใหม่
+- **10. ผลการตรวจสอบ:**
+  - Unit Tests (`supabase-usage`, `annual-leave-report`, `attendance-score`, `sick-leave-and-user-quota`, `report-delete`, `annual-reset`, `holiday-persistence`): **49/49 passed**
+  - Production Build (`npm run build`): ผ่านเรียบร้อย (`dist/assets/index-m319BK5j.js`, `3.73s`)
 
 ## 🔮 4. แผนงานและพิมพ์เขียวการปรับปรุงในอนาคต (Future Roadmap & Notification Blueprint)
 

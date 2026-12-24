@@ -157,3 +157,47 @@ test('selectExportAnnualLeaveRows exports all filtered rows when empty, or only 
   assert.equal(summary[0]['จำนวนพนักงานที่เหลือสิทธิ์ (คน)'], 1);
   assert.equal(summary[0]['พักร้อนคงเหลือรวม (วัน)'], 4);
 });
+
+test('getCurrentAnnualLeaveReportYear and default report show only the latest active year after reset', async () => {
+  const mod = await loadEsm('src/lib/annualLeaveReportExport.js');
+  const agencies = [{ id: 'A1', name: 'SMT' }];
+  const departments = [{ id: 'D1', name: 'HR' }];
+  const users = [
+    { id: 'U1', employee_id: '101', fullname: 'สมชาย', agency_id: 'A1', department_id: 'D1' }
+  ];
+
+  // Before reset: only 2026 policies exist -> active year is 2026
+  const beforeResetPolicies = [
+    { user_id: 'U1', leave_type: 'ลาพักร้อน', max_days: 6, year: 2026 }
+  ];
+  assert.equal(mod.getCurrentAnnualLeaveReportYear(beforeResetPolicies, new Date('2026-12-24T08:00:00Z')), 2026);
+
+  // After reset: 2027 policies exist alongside retained 2026 policies -> MUST strictly display 2027 only
+  const afterResetPolicies = [
+    { user_id: 'U1', leave_type: 'ลาพักร้อน', max_days: 6, year: 2026 },
+    { user_id: 'U1', leave_type: 'ลาพักร้อน', max_days: 7, year: 2027 }
+  ];
+  assert.equal(mod.getCurrentAnnualLeaveReportYear(afterResetPolicies, new Date('2027-01-01T08:00:00Z')), 2027);
+
+  const requests = [
+    { id: '2026-LEV-0500', user_id: 'U1', leave_type: 'ลาพักร้อน', date_start: '2026-12-10', leave_duration: 3, status: 'Approved', exclude_from_quota: true },
+    { id: 'LEV-0001', user_id: 'U1', leave_type: 'ลาพักร้อน', date_start: '2027-01-10', leave_duration: 1, status: 'Approved' }
+  ];
+  const reportAfterReset = mod.buildRemainingAnnualLeaveRows({
+    users,
+    userPolicies: afterResetPolicies,
+    requests,
+    agencies,
+    departments,
+    now: new Date('2027-01-15T08:00:00Z')
+  });
+  assert.equal(reportAfterReset.year, 2027);
+  assert.equal(reportAfterReset.rows.length, 1);
+  assert.equal(reportAfterReset.rows[0].year, 2027);
+  assert.equal(reportAfterReset.rows[0].maxDays, 7);
+  assert.equal(reportAfterReset.rows[0].usedDays, 1);
+  assert.equal(reportAfterReset.rows[0].remainingDays, 6);
+
+  // Empty policies fallback to current Bangkok calendar year
+  assert.equal(mod.getCurrentAnnualLeaveReportYear([], new Date('2027-01-01T08:00:00Z')), 2027);
+});

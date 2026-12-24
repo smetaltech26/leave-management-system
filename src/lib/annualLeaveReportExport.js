@@ -46,6 +46,13 @@ export const getAvailableAnnualLeaveYears = (userPolicies = [], now = new Date()
 };
 
 /**
+ * คืนปีโควตาลาพักร้อนปัจจุบัน (ปีล่าสุดที่มีใน userPolicies; หากไม่มีจะใช้ปีปัจจุบันตามเวลาไทย)
+ * ใช้เพื่อแสดงเฉพาะข้อมูลปีปัจจุบันหลังรีเซ็ต โดยไม่นำปีเก่าที่ถูกลบบางส่วนมาแสดง
+ */
+export const getCurrentAnnualLeaveReportYear = (userPolicies = [], now = new Date()) =>
+  getAvailableAnnualLeaveYears(userPolicies, now)[0];
+
+/**
  * สร้างรายการพนักงานที่ยังมีวันลาพักร้อนคงเหลือ (> 0 วัน) สำหรับปีที่ระบุ
  */
 export const buildRemainingAnnualLeaveRows = ({
@@ -57,8 +64,7 @@ export const buildRemainingAnnualLeaveRows = ({
   year,
   now = new Date()
 }) => {
-  const availableYears = getAvailableAnnualLeaveYears(userPolicies, now);
-  const targetYear = Number(year) || availableYears[0];
+  const targetYear = Number(year) || getCurrentAnnualLeaveReportYear(userPolicies, now);
   const todayIso = getBangkokTodayIso(now);
 
   let totalWithQuotaCount = 0;

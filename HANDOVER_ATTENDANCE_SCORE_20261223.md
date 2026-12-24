@@ -2,17 +2,17 @@
 
 > **โปรเจกต์:** Leave Management System (LMS — `smetaltech26/leave-management-system`)  
 > **จัดทำโดย:** แอ๊น (Antigravity AI Assistant) ร่วมกับ พี่ต้น (P'Ton)  
-> **สถานะ:** **บันทึกโค้ดลง Git Local แล้ว / ติดตั้ง SQL Migrations ครบ 7 ไฟล์บน Supabase แล้ว / ยังไม่ได้ Push และยังไม่ได้ Deploy GitHub Pages**
+> **สถานะ:** **ติดตั้ง SQL Migrations ครบ 8 ไฟล์บน Supabase แล้ว / Push ขึ้น `origin/main` และ Deploy GitHub Pages เรียบร้อยแล้ว (24 ธ.ค. 2026)**
 
 ---
 
 ## 1. สภาพแวดล้อม & สถานะล่าสุด
 
-- **Local Branch:** `main` (Commits ก่อนหน้า: `952880e`, `a5fda72`, `dda909d`, `af3364a`, `a01ce8c` + Commit ล่าสุดวันที่ 24 ธ.ค. 2026 — **ยังไม่ push ขึ้น `origin/main` และยังไม่รัน `npm run deploy`**)
+- **Local Branch:** `main` (Commits: `952880e`, `a5fda72`, `dda909d`, `af3364a`, `a01ce8c`, `b918181` + Commit เปิด/ปิด Dashboard คะแนนใน `สิทธิการใช้งาน` — **Push ขึ้น `origin/main` และ Deploy GitHub Pages แล้ว**)
 - **Supabase Project:** `jkndpfqefprfrnftqqxs`
-- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-DtmWvD5H.js` (`5.20s`)
-- **Automated Tests ล่าสุด:** **44/44 passed**
-- **⚠️ ข้อควรจำก่อน Deploy Production:** ลบรายการทดสอบที่สร้างไว้ระหว่างลองบน `localhost` (เช่น รายการทดสอบของ `USER-002` ในตาราง `public.employee_discipline_records`) ออกก่อนใช้งานจริง
+- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-gACCDRMP.js` (`4.18s`)
+- **Automated Tests ล่าสุด:** **45/45 passed**
+- **ข้อมูลทดสอบในฐานข้อมูล:** ตรวจแล้วว่าตาราง `public.employee_discipline_records` มี **0 แถว** (ไม่มีรายการทดสอบตกค้าง)
 
 ---
 
@@ -27,6 +27,7 @@
 | `supabase/migrations/20261223_discipline_day_period.sql` | เพิ่มคอลัมน์ `day_period TEXT NOT NULL DEFAULT 'Full' CHECK (day_period IN ('Full', 'Morning', 'Afternoon'))` รองรับขาดงานครึ่งวันเช้า/บ่าย | ติดตั้งแล้ว + ยืนยันคอลัมน์แล้ว |
 | `supabase/migrations/20261224_annual_reset_retain_from_mar21.sql` | อัปเดต `lms_reset_leave_requests_for_new_year` ให้แปลงปี พ.ศ. (>2400), ลบเฉพาะใบลาก่อน `21/03/(targetYear - 1)`, เก็บ/archive ตั้งแต่ `21/03` เป็นต้นไป และเติมปีนำหน้าใบลาล่วงหน้าปีก่อนเพื่อให้รีสตาร์ต `LEV-0001` ได้ | ติดตั้งแล้ว + จำลอง Rollback บนข้อมูลจริงผ่านครบ |
 | `supabase/migrations/20261224_annual_leave_report_permission.sql` | เพิ่มสิทธิ์เมนู `sidebarManu17` (`รายงานพักร้อนคงเหลือ`: `SuperAdmin: true`, อื่นๆ `false`) | ติดตั้งแล้ว + ยืนยันแถวแล้ว |
+| `supabase/migrations/20261224_dashboard_score_visibility.sql` | เพิ่มสิทธิ์เปิด/ปิดการแสดงผล Dashboard คะแนน 2 บล็อกหน้าแรก (`dashboardScoreSalary`, `dashboardScoreBonus`: เปิดเริ่มต้น `true` ทุก Role) | ติดตั้งแล้ว + ยืนยันแถวแล้ว |
 
 ---
 
@@ -83,6 +84,7 @@
 - **เมนูใหม่ SuperAdmin `รายงานพักร้อนคงเหลือ` (`sidebarManu17`):** ดึงเฉพาะพนักงานที่เหลือวันพักร้อน (`max_days > 0 && remainingDays > 0`), กรองปี/หน่วยงาน/แผนก/ค้นหา/เรียงลำดับ, รูป `64×64` Desktop/Mobile และ Export Excel 2 ชีตจัดกึ่งกลางทุกเซลล์
 - **Checkbox เลือก Export รายบุคคลใน `รายงานพักร้อนคงเหลือ`:** เพิ่ม Checkbox หน้าชื่อทั้ง Desktop/Mobile, เลือกทั้งหมดครอบคลุมทุกหน้าตามตัวกรอง (`selectExportAnnualLeaveRows`), ปุ่มล้างที่เลือก และส่งออกเฉพาะคนที่เลือก (หรือทั้งหมดหากไม่ได้ติ๊กเลือก)
 - **ปลดล็อกรอบ `21/11 - 20/11` ในหน้า `บันทึกมาสาย & ใบเตือน`:** เพิ่ม `getEmployeeAllDisciplineHistory()` แสดง/แก้ไข/ลบประวัติทุกวันที่ (ไม่จำกัดรอบโบนัส เช่น วันที่ `22/10/2026`) พร้อมแสดงคะแนนปัจจุบันทั้ง 2 รอบ (ปรับเงินเดือน + โบนัส) และยังคงตัดซ้ำ Option A ครบทุกหน้า
+- **สวิตช์เปิด/ปิดการแสดงผล Dashboard คะแนน 2 บล็อกในเมนู `สิทธิการใช้งาน`:** เพิ่ม `dashboardScoreSalary` และ `dashboardScoreBonus` (`PermissionsPage.jsx`, `attendanceScoreUtils.js`, `AttendanceScoreSection.jsx`) พร้อมปุ่มเปิด/ซ่อนรายบล็อกและทั้ง 2 บล็อกในเมนู **สิทธิการใช้งาน** เพียงที่เดียว (ซ่อนเฉพาะการแสดงผลหน้าแรก การคำนวณคะแนนและรายงานยังทำงานตามปกติ 100%)
 
 ---
 
@@ -104,18 +106,19 @@
   - `supabase/migrations/20261223_discipline_day_period.sql`
   - `supabase/migrations/20261224_annual_reset_retain_from_mar21.sql`
   - `supabase/migrations/20261224_annual_leave_report_permission.sql`
+  - `supabase/migrations/20261224_dashboard_score_visibility.sql`
   - `tests/attendance-score.test.cjs`
   - `tests/annual-leave-report.test.cjs`
   - `HANDOVER_ATTENDANCE_SCORE_20261223.md`
 - **แก้ไข:**
-  - `src/App.jsx`, `src/components/HomeDashboard.jsx`, `src/components/Sidebar.jsx`, `src/components/SettingsPage.jsx`, `src/components/ReportPage.jsx`
+  - `src/App.jsx`, `src/components/HomeDashboard.jsx`, `src/components/Sidebar.jsx`, `src/components/SettingsPage.jsx`, `src/components/ReportPage.jsx`, `src/components/admin/PermissionsPage.jsx`
   - `src/lib/reportExport.js`, `src/lib/leaveTypeUtils.js`, `src/lib/permissions.json`, `src/services/supabaseApi.js`
   - `supabase_schema.sql`, `tests/annual-reset.test.cjs`, `tests/sick-leave-and-user-quota.test.cjs`, `SYSTEM_CHANGELOG.md`
 
 ---
 
-## 5. ขั้นตอนเมื่อกลับมาทำต่อ / Deploy
+## 5. สถานะการ Deploy
 
-1. ทดสอบ UI & Export เพิ่มเติมบน `localhost` ได้ด้วยคำสั่ง `npm run dev` (เปิด http://localhost:3000/leave-management-system/)
-2. ลบรายการทดสอบใน `employee_discipline_records` ที่สร้างระหว่างทดสอบออก
-3. เมื่อพี่ต้นอนุมัติพร้อม Deploy: `git push origin main` และ `npm run deploy`
+1. ตรวจแล้วว่า `employee_discipline_records` มี **0 แถว** (ไม่มีรายการทดสอบตกค้าง)
+2. ผ่านการตรวจสอบ Regression เทียบ `origin/main`, Unit Tests **45/45 passed** และ `npm run build` สำเร็จ
+3. Push `main` ขึ้น `origin/main` และ Deploy ขึ้น GitHub Pages (`https://smetaltech26.github.io/leave-management-system/`) เรียบร้อยแล้วเมื่อ 24 ธ.ค. 2026

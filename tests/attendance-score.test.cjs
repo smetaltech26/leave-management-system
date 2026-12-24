@@ -504,3 +504,35 @@ test('getEmployeeAllDisciplineHistory returns entries across all dates without c
   assert.equal(res.counts.suspensionCount, 1);
   assert.equal(res.counts.totalHistoryCount, 3);
 });
+
+test('dashboard score visibility helpers normalize Employee->User and toggle single or both cards', async () => {
+  const utils = await loadEsm('src/lib/attendanceScoreUtils.js');
+
+  const basePerms = [
+    { MenuItems: 'sidebarManu1', 'เมนู': 'หน้าหลัก', SuperAdmin: true, Admin: true, SuperUser: true, User: true },
+    { MenuItems: utils.DASHBOARD_SCORE_SALARY_PERM_ID, 'เมนู': 'Dashboard คะแนนปรับเงินเดือน (หน้าแรก)', SuperAdmin: true, Admin: true, SuperUser: true, User: true },
+    { MenuItems: utils.DASHBOARD_SCORE_BONUS_PERM_ID, 'เมนู': 'Dashboard คะแนนโบนัส (หน้าแรก)', SuperAdmin: true, Admin: true, SuperUser: true, User: false }
+  ];
+
+  assert.equal(utils.isDashboardScoreCardVisible(basePerms, utils.DASHBOARD_SCORE_SALARY_PERM_ID, 'Employee'), true);
+  assert.equal(utils.isDashboardScoreCardVisible(basePerms, utils.DASHBOARD_SCORE_BONUS_PERM_ID, 'Employee'), false);
+  assert.equal(utils.isDashboardScoreCardVisible(basePerms, utils.DASHBOARD_SCORE_BONUS_PERM_ID, 'SuperAdmin'), true);
+  // Missing row defaults to visible (safe fallback)
+  assert.equal(utils.isDashboardScoreCardVisible([], utils.DASHBOARD_SCORE_SALARY_PERM_ID, 'User'), true);
+
+  // Toggle single card off
+  const hideSalary = utils.toggleDashboardScoreVisibilityInPermissions(basePerms, [utils.DASHBOARD_SCORE_SALARY_PERM_ID], false);
+  assert.equal(utils.isDashboardScoreCardVisible(hideSalary, utils.DASHBOARD_SCORE_SALARY_PERM_ID, 'SuperAdmin'), false);
+  assert.equal(utils.isDashboardScoreCardVisible(hideSalary, utils.DASHBOARD_SCORE_SALARY_PERM_ID, 'Employee'), false);
+  assert.equal(utils.isDashboardScoreCardVisible(hideSalary, utils.DASHBOARD_SCORE_BONUS_PERM_ID, 'SuperAdmin'), true);
+
+  // Toggle both cards on when missing -> appends both rows cleanly
+  const appended = utils.toggleDashboardScoreVisibilityInPermissions(
+    [],
+    [utils.DASHBOARD_SCORE_SALARY_PERM_ID, utils.DASHBOARD_SCORE_BONUS_PERM_ID],
+    false
+  );
+  assert.equal(appended.length, 2);
+  assert.equal(utils.isDashboardScoreCardVisible(appended, utils.DASHBOARD_SCORE_SALARY_PERM_ID, 'SuperAdmin'), false);
+  assert.equal(utils.isDashboardScoreCardVisible(appended, utils.DASHBOARD_SCORE_BONUS_PERM_ID, 'User'), false);
+});

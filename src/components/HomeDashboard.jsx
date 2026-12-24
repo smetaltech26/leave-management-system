@@ -18,7 +18,7 @@ import {
   isRequestInCurrentHomeHistory
 } from '../lib/leaveTypeUtils';
 
-export default function HomeDashboard({ currentUser, userPolicies, requests, onDeleteRequest, onOpenLeaveModal, setActiveTab, agencies, departments, users, onRefresh, leaveTypes = [], holidays = [], disciplineRecords = [] }) {
+export default function HomeDashboard({ currentUser, userPolicies, requests, onDeleteRequest, onOpenLeaveModal, setActiveTab, agencies, departments, users, onRefresh, leaveTypes = [], holidays = [], disciplineRecords = [], permissions = [] }) {
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { showConfirm } = useModal();
@@ -190,6 +190,7 @@ export default function HomeDashboard({ currentUser, userPolicies, requests, onD
         requests={requests}
         holidays={holidays}
         disciplineRecords={disciplineRecords}
+        permissions={permissions}
       />
 
       {/* Recent Leave Requests (Table Format) */}

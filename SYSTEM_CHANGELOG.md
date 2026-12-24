@@ -1,7 +1,7 @@
 # 📘 ระบบลางานออนไลน์ (Leave Management System - S Metal Tech)
 ## 📝 เอกสารประวัติการพัฒนา สถาปัตยกรรมระบบ และบันทึกการแก้ไข (System Changelog & Architecture)
 
-> **บันทึกข้อมูลล่าสุดเมื่อ:** 24 ธันวาคม 2026 (เพิ่มรอบประเมินปรับเงินเดือน `21/03-20/03` คู่กับโบนัส `21/11-20/11`, รีดีไซน์ Dashboard คะแนนเป็น Dual Compact Hero Cards + Expandable Detail, ปรับ Danger Zone ปุ่ม 1 & 2 ให้เก็บข้อมูลตั้งแต่ `21/03`, กรองประวัติหน้าแรกเฉพาะปีปัจจุบัน, เพิ่มเมนู SuperAdmin `รายงานพักร้อนคงเหลือ` + Export Excel จัดกึ่งกลาง และขยายรูป/ตัวอักษรอ่านง่ายขึ้น — **ยังไม่ Deploy Production**)<br>
+> **บันทึกข้อมูลล่าสุดเมื่อ:** 24 ธันวาคม 2026 (เพิ่มรอบประเมินปรับเงินเดือน `21/03-20/03` คู่กับโบนัส `21/11-20/11`, รีดีไซน์ Dashboard คะแนนเป็น Dual Compact Hero Cards + Expandable Detail, ปรับ Danger Zone ปุ่ม 1 & 2 ให้เก็บข้อมูลตั้งแต่ `21/03`, กรองประวัติหน้าแรกเฉพาะปีปัจจุบัน, เพิ่มเมนู SuperAdmin `รายงานพักร้อนคงเหลือ` + Export Excel จัดกึ่งกลาง, เพิ่มปุ่มเปิด/ปิดการแสดงผล Dashboard คะแนน 2 บล็อกใน `สิทธิการใช้งาน` (`dashboardScoreSalary`, `dashboardScoreBonus`) และขยายรูป/ตัวอักษรอ่านง่ายขึ้น — **Deploy Production แล้ว 24 ธ.ค. 2026**)<br>
 > **จัดทำโดย:** แอ๊น (Antigravity AI Assistant) ร่วมกับ พี่ต้น (P'Ton)  
 > **สำหรับ:** พี่ต้น, น้องจ๊ะ (Codex), น้องแอ๊น (Antigravity) และทีมพัฒนาในอนาคต<br>
 > **อัปเดตบันทึกหน้า Login โดย:** จ๊ะ (Codex) วันที่ 9 พฤศจิกายน 2026<br>
@@ -351,9 +351,9 @@
   - **Modal รายละเอียดในรายงานขาด มาสาย ใบเตือน (`a5fda72`):** ขยายกรอบเป็น `max-w-2xl rounded-[2rem]` และขยายรูปโปรไฟล์พนักงานวงกลมใหญ่ (`w-24 h-24 sm:w-28 sm:h-28`) รูปแบบ 2 คอลัมน์เหมือน `LeaveDetailsModal.jsx` พร้อมแสดงรูปตัวอย่างเอกสารแนบขนาดใหญ่ (คลิกเปิดแท็บใหม่ได้)
   - **ขาดงาน 0.5 วัน เช้า/บ่าย (`dda909d`):** เพิ่มคอลัมน์ `day_period` (`Full`/`Morning`/`Afternoon`) ใน `employee_discipline_records`, เพิ่มปุ่มเลือกทั้งวัน/ครึ่งวันเช้า/ครึ่งวันบ่ายในแท็บขาดงานวันเดียว, คำนวณ `-0.5 คะแนน` และแสดง `(เช้า)` / `(บ่าย)` ครบทั้งหน้าตาราง/การ์ด/Modal รายละเอียด/ประวัติหน้าแรก และ Excel Export (รองรับทั้งรายการบันทึกใหม่และใบลาเดิมอย่าง `LEV-0740`)
 
-### 🔹 24 ธันวาคม 2026: รีดีไซน์ Dashboard คะแนน 2 รอบ (ปรับเงินเดือน + โบนัส), รีเซ็ตเก็บข้อมูลตั้งแต่ 21 มี.ค., เมนูรายงานพักร้อนคงเหลือ และปรับ UI/ตัวอักษร (ยังไม่ Deploy Production)
+### 🔹 24 ธันวาคม 2026: รีดีไซน์ Dashboard คะแนน 2 รอบ (ปรับเงินเดือน + โบนัส), รีเซ็ตเก็บข้อมูลตั้งแต่ 21 มี.ค., เมนูรายงานพักร้อนคงเหลือ, สิทธิ์เปิด/ปิด Dashboard และปรับ UI/ตัวอักษร (Deploy Production แล้ว)
 
-- **สถานะ:** บันทึกไว้ใน Git Local บน `main` แล้ว, ติดตั้ง SQL Migrations เพิ่ม 2 ไฟล์บน Supabase (`jkndpfqefprfrnftqqxs` — รวม 7 ไฟล์ในรอบงานนี้), **ยังไม่ได้ Push และยังไม่ได้ Deploy GitHub Pages**
+- **สถานะ:** บันทึกไว้ใน Git `main`, ติดตั้ง SQL Migrations เพิ่ม 3 ไฟล์บน Supabase (`jkndpfqefprfrnftqqxs` — รวม 8 ไฟล์ในรอบงานนี้), **Push ขึ้น `origin/main` และ Deploy GitHub Pages เรียบร้อยแล้ว**
 - **1. ปรับความกว้างเมนู, ขนาดรูปโปรไฟล์ และขนาดตัวอักษร (`Sidebar.jsx`, `DisciplineManagementPage.jsx`, `ReportPage.jsx`, `DisciplineReportPage.jsx`, `AttendanceScoreSection.jsx`):**
   - ขยาย Sidebar Desktop ตอน hover (`hover:w-64` → `hover:w-72`, `text-[15px]`) ไม่ให้ชื่อเมนู **`รายงานขาด มาสาย ใบเตือน`** ถูกตัดข้อความ
   - ขยายรูปโปรไฟล์พนักงานใน **บันทึกมาสาย & ใบเตือน** (`w-14 h-14`), **รายงานการลา** และ **รายงานขาด มาสาย ใบเตือน** (`w-16 h-16`)
@@ -374,9 +374,13 @@
 - **6. Checkbox เลือก Export รายบุคคล & ปลดล็อกรอบในหน้าบันทึกมาสาย & ใบเตือน (24 ธ.ค. 2026 รอบค่ำ):**
   - **Checkbox หน้าชื่อใน “รายงานพักร้อนคงเหลือ” (`AnnualLeaveReportPage.jsx`, `annualLeaveReportExport.js`):** เพิ่ม Checkbox รายบุคคลทั้ง Desktop/Mobile, เลือกทั้งหมดครอบคลุมทุกหน้าตามตัวกรอง (`indeterminate`), ปุ่มล้างที่เลือก และ Export เฉพาะคนที่เลือก (หรือทั้งหมดหากไม่ได้ติ๊กเลือก) ลง Excel จัดกึ่งกลางทั้ง 2 ชีต
   - **ปลดล็อกรอบ `21/11 - 20/11` ในหน้า “บันทึกมาสาย & ใบเตือน” (`DisciplineManagementPage.jsx`, `DisciplineRecordModal.jsx`, `attendanceScoreUtils.js`):** เพิ่ม `getEmployeeAllDisciplineHistory()` แสดงประวัติทุกวันที่ (ไม่จำกัดรอบโบนัส) ให้ดู/แก้ไข/ลบได้ทันที (เช่น รายการ `22/10/2026` ในรอบปรับเงินเดือน) พร้อมแสดงคะแนนปัจจุบันทั้ง 2 รอบ (ปรับเงินเดือน + โบนัส)
-- **7. ผลการตรวจสอบ:**
-  - Unit Tests (`annual-leave-report`, `attendance-score`, `sick-leave-and-user-quota`, `report-delete`, `annual-reset`, `holiday-persistence`): **44/44 passed**
-  - Production Build (`npm run build`): ผ่านเรียบร้อย (`dist/assets/index-DtmWvD5H.js`, `5.20s`)
+- **7. เปิด/ปิดการแสดงผล Dashboard คะแนน 2 บล็อกในเมนู “สิทธิการใช้งาน” (`20261224_dashboard_score_visibility.sql`, `PermissionsPage.jsx`, `AttendanceScoreSection.jsx`, `attendanceScoreUtils.js`):**
+  - เพิ่มสิทธิ์ `dashboardScoreSalary` (`Dashboard คะแนนปรับเงินเดือน (หน้าแรก)`) และ `dashboardScoreBonus` (`Dashboard คะแนนโบนัส (หน้าแรก)`) บน Supabase จริง (เปิดแสดงเริ่มต้น `true` ทุก Role)
+  - เพิ่มการ์ดสวิตช์เปิด/ปิดรายบล็อก + ปุ่มเปิด/ซ่อนทั้ง 2 บล็อกทันทีในหน้า **สิทธิการใช้งาน** และปรับละเอียดราย Role ในตารางสิทธิ์ได้ (เอาปุ่มเปิด/ปิดออกจากหน้าแรกแล้วเพื่อให้ควบคุมจบที่เดียว)
+  - การซ่อนมีผลเฉพาะการแสดงผลหน้าแรก การคำนวณคะแนน การบันทึก และรายงานยังคงทำงานตามปกติ 100%
+- **8. ผลการตรวจสอบ:**
+  - Unit Tests (`annual-leave-report`, `attendance-score`, `sick-leave-and-user-quota`, `report-delete`, `annual-reset`, `holiday-persistence`): **45/45 passed**
+  - Production Build (`npm run build`): ผ่านเรียบร้อย (`dist/assets/index-gACCDRMP.js`, `4.18s`)
 
 ## 🔮 4. แผนงานและพิมพ์เขียวการปรับปรุงในอนาคต (Future Roadmap & Notification Blueprint)
 

@@ -654,6 +654,7 @@ export default function App() {
               leaveTypes={leaveTypes}
               holidays={holidays}
               disciplineRecords={disciplineRecords}
+              permissions={permissions}
             />
           )}
 

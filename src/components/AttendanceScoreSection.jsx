@@ -30,7 +30,10 @@ import {
   getDisciplineTypeMeta,
   calculateWorkingDaysInRange,
   getDisciplineAbsentDays,
-  formatDayPeriodSuffix
+  formatDayPeriodSuffix,
+  DASHBOARD_SCORE_SALARY_PERM_ID,
+  DASHBOARD_SCORE_BONUS_PERM_ID,
+  isDashboardScoreCardVisible
 } from '../lib/attendanceScoreUtils';
 
 const SCORE_RING_RADIUS = 46;
@@ -139,11 +142,15 @@ export default function AttendanceScoreSection({
   currentUser,
   requests = [],
   holidays = [],
-  disciplineRecords = []
+  disciplineRecords = [],
+  permissions = []
 }) {
   const [expandedCards, setExpandedCards] = useState({ salary: false, bonus: false });
   const [activeModalKey, setActiveModalKey] = useState(null);
   const backdropMouseDownRef = useRef(false);
+
+  const showSalaryCard = isDashboardScoreCardVisible(permissions, DASHBOARD_SCORE_SALARY_PERM_ID, currentUser?.role);
+  const showBonusCard = isDashboardScoreCardVisible(permissions, DASHBOARD_SCORE_BONUS_PERM_ID, currentUser?.role);
 
   const salaryCycle = useMemo(() => getCurrentSalaryScoreCycle(), []);
   const bonusCycle = useMemo(() => getCurrentScoreCycle(), []);
@@ -217,10 +224,16 @@ export default function AttendanceScoreSection({
     setExpandedCards((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const visibleCards = cards.filter((c) => (c.key === 'salary' ? showSalaryCard : showBonusCard));
+
+  if (visibleCards.length === 0) {
+    return null;
+  }
+
   return (
     <section aria-labelledby="attendance-score-heading" className="space-y-4">
       {/* Unified Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3
           id="attendance-score-heading"
           className="text-base md:text-lg font-extrabold text-[var(--text-main)] tracking-tight flex items-center gap-2"
@@ -233,9 +246,9 @@ export default function AttendanceScoreSection({
         </span>
       </div>
 
-      {/* Dual Compact Hero Cards (Side-by-side on desktop, stacked on mobile) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        {cards.map((card) => {
+      {/* Dual Compact Hero Cards (Side-by-side when both visible) */}
+      <div className={visibleCards.length === 2 ? 'grid grid-cols-1 lg:grid-cols-2 gap-4 items-start' : 'grid grid-cols-1 gap-4 items-start'}>
+        {visibleCards.map((card) => {
           const theme = CARD_THEMES[card.key];
           const HeaderIcon = theme.icon;
           const { scoreData, breakdownItems, historyBadgeCount } = card;

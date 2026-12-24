@@ -10,6 +10,68 @@ export const MAX_ATTENDANCE_SCORE = 100;
 export const MIN_ATTENDANCE_SCORE = 0;
 export const SICK_WITH_CERT_FREE_DAYS = 12;
 
+export const DASHBOARD_SCORE_SALARY_PERM_ID = 'dashboardScoreSalary';
+export const DASHBOARD_SCORE_BONUS_PERM_ID = 'dashboardScoreBonus';
+
+const DASHBOARD_SCORE_DEFAULT_LABELS = {
+  [DASHBOARD_SCORE_SALARY_PERM_ID]: 'Dashboard คะแนนปรับเงินเดือน (หน้าแรก)',
+  [DASHBOARD_SCORE_BONUS_PERM_ID]: 'Dashboard คะแนนโบนัส (หน้าแรก)'
+};
+
+const DASHBOARD_VISIBILITY_ROLES = ['SuperAdmin', 'Admin', 'SuperUser', 'User'];
+
+/**
+ * ตรวจสอบสิทธิ์การแสดงผลบล็อก Dashboard คะแนนหน้าแรกตาม Role
+ * (normalize 'Employee' -> 'User' และคืน true เป็นค่าเริ่มต้นหากยังไม่มีแถวใน role_permissions)
+ */
+export const isDashboardScoreCardVisible = (permissions = [], permId, role) => {
+  if (!role) return false;
+  const normalizedRole = role === 'Employee' ? 'User' : role;
+  const perm = (permissions || []).find((p) => p?.MenuItems === permId);
+  if (!perm) return true;
+  return perm[normalizedRole] === true;
+};
+
+/**
+ * คืน permissions array ใหม่ที่เปิด/ปิดการแสดงผลบล็อก Dashboard คะแนนที่ระบุครบทุก Role
+ */
+export const toggleDashboardScoreVisibilityInPermissions = (
+  permissions = [],
+  targetPermIds = [],
+  nextVisible = true
+) => {
+  const safePerms = Array.isArray(permissions) ? permissions : [];
+  const targets = Array.from(new Set((targetPermIds || []).filter(Boolean)));
+  if (targets.length === 0) return safePerms;
+
+  const visibleBool = Boolean(nextVisible);
+  const foundSet = new Set();
+
+  const updated = safePerms.map((perm) => {
+    if (!perm || !targets.includes(perm.MenuItems)) return perm;
+    foundSet.add(perm.MenuItems);
+    const nextPerm = { ...perm };
+    for (const r of DASHBOARD_VISIBILITY_ROLES) {
+      nextPerm[r] = visibleBool;
+    }
+    return nextPerm;
+  });
+
+  for (const id of targets) {
+    if (foundSet.has(id)) continue;
+    const newEntry = {
+      MenuItems: id,
+      'เมนู': DASHBOARD_SCORE_DEFAULT_LABELS[id] || id
+    };
+    for (const r of DASHBOARD_VISIBILITY_ROLES) {
+      newEntry[r] = visibleBool;
+    }
+    updated.push(newEntry);
+  }
+
+  return updated;
+};
+
 export const PENALTY_RATES = Object.freeze({
   sickWithCertExcessPerDay: 0.25,
   sickWithoutCertPerDay: 0.5,

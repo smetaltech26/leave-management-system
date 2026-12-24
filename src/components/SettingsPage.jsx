@@ -15,6 +15,7 @@ import { isSupabaseConfigured } from '../lib/supabase';
 import { useModal } from '../contexts/ModalContext';
 import * as api from '../services/supabaseApi';
 import { normalizeIsoDate, formatCycleDateDMY } from '../lib/attendanceScoreUtils';
+import { formatBytesReadable, buildSupabaseUsageViewModel } from '../lib/supabaseUsageUtils';
 import HolidayManagement from './admin/HolidayManagement';
 import AgencyManagement from './admin/AgencyManagement';
 import DepartmentManagement from './admin/DepartmentManagement';
@@ -39,7 +40,13 @@ export default function SettingsPage({
   const [activeSubTab, setActiveSubTab] = useState('leavetypes'); // leavetypes | holidays | agencies | departments | database
   const isConfigured = isSupabaseConfigured();
   const isSuperAdmin = currentUser?.role === 'SuperAdmin';
+  const canViewUsage = currentUser?.role === 'SuperAdmin' || currentUser?.role === 'Admin';
   const { showAlert } = useModal();
+
+  // Supabase Free Plan Usage state (Admin / SuperAdmin)
+  const [supabaseUsage, setSupabaseUsage] = useState(null);
+  const [isLoadingSupabaseUsage, setIsLoadingSupabaseUsage] = useState(false);
+  const [supabaseUsageError, setSupabaseUsageError] = useState('');
 
   // Danger Zone: DB Annual Reset Modal state
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
@@ -110,11 +117,27 @@ export default function SettingsPage({
     }
   }, [isSuperAdmin, isConfigured]);
 
-  useEffect(() => {
-    if (activeSubTab === 'database' && isSuperAdmin && isConfigured) {
-      loadStorageFileCount();
+  const loadSupabaseUsage = useCallback(async () => {
+    if (!canViewUsage || !isConfigured) return;
+    setIsLoadingSupabaseUsage(true);
+    setSupabaseUsageError('');
+    try {
+      const raw = await api.fetchSupabaseUsage();
+      setSupabaseUsage(buildSupabaseUsageViewModel(raw));
+    } catch (err) {
+      console.error('Failed to load Supabase usage:', err);
+      setSupabaseUsageError(err?.message || 'ไม่สามารถดึงข้อมูลโควต้าพื้นที่ Supabase ได้');
+    } finally {
+      setIsLoadingSupabaseUsage(false);
     }
-  }, [activeSubTab, isSuperAdmin, isConfigured, loadStorageFileCount]);
+  }, [canViewUsage, isConfigured]);
+
+  useEffect(() => {
+    if (activeSubTab === 'database' && isConfigured) {
+      if (canViewUsage) loadSupabaseUsage();
+      if (isSuperAdmin) loadStorageFileCount();
+    }
+  }, [activeSubTab, isConfigured, canViewUsage, isSuperAdmin, loadSupabaseUsage, loadStorageFileCount]);
 
   // Escape key closes open Danger Zone modal when idle
   useEffect(() => {
@@ -142,6 +165,7 @@ export default function SettingsPage({
       setIsResetModalOpen(false);
       setResetInput('');
       loadStorageFileCount();
+      loadSupabaseUsage();
       await showAlert(
         `รีเซ็ตข้อมูลคำขอลาขึ้นปีใหม่เรียบร้อยแล้ว\n\n` +
         `• ลบคำขอลาตั้งแต่วันที่ ${requestStats.cutoffEndDisplay} ลงไป: ${result.deleted_requests.toLocaleString()} รายการ\n` +
@@ -172,6 +196,7 @@ export default function SettingsPage({
     try {
       const result = await api.purgeAttachmentStorageBucket(storageInput);
       await loadStorageFileCount();
+      await loadSupabaseUsage();
       setIsStorageModalOpen(false);
       setStorageInput('');
       const retainedNote = result.retained_files > 0
@@ -322,6 +347,168 @@ export default function SettingsPage({
                 ไฟล์ DDL Schema สำหรับสร้างตาราง PostgreSQL ทั้งหมดบน Supabase ถูกจัดเตรียมไว้เรียบร้อยแล้วที่ไฟล์ <code className="text-blue-600 dark:text-blue-300 font-mono">supabase_schema.sql</code>
               </p>
             </div>
+
+            {canViewUsage && isConfigured && (
+              <div className="pt-1 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-sm font-bold text-[var(--text-main)]">
+                      โควต้าพื้นที่ Supabase (Free Plan)
+                    </h4>
+                    {supabaseUsage?.measuredAt && (
+                      <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                        อัปเดต{' '}
+                        {new Date(supabaseUsage.measuredAt).toLocaleTimeString('th-TH', {
+                          timeZone: 'Asia/Bangkok',
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })}{' '}
+                        น.
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isLoadingSupabaseUsage}
+                    onClick={loadSupabaseUsage}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 shrink-0 ${isLoadingSupabaseUsage ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>รีเฟรชโควต้า</span>
+                  </button>
+                </div>
+
+                {supabaseUsageError && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span>{supabaseUsageError}</span>
+                    <button
+                      type="button"
+                      onClick={loadSupabaseUsage}
+                      className="px-3 py-1.5 min-h-[32px] rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 cursor-pointer"
+                    >
+                      ลองใหม่
+                    </button>
+                  </div>
+                )}
+
+                {isLoadingSupabaseUsage && !supabaseUsage && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5" aria-busy="true" aria-label="กำลังโหลดโควต้าพื้นที่ Supabase">
+                    <div className="h-32 rounded-2xl bg-slate-100 dark:bg-slate-800/60 animate-pulse motion-reduce:animate-none" />
+                    <div className="h-32 rounded-2xl bg-slate-100 dark:bg-slate-800/60 animate-pulse motion-reduce:animate-none" />
+                  </div>
+                )}
+
+                {supabaseUsage && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {[
+                      {
+                        key: 'database',
+                        title: 'ฐานข้อมูล (PostgreSQL Database)',
+                        icon: Database,
+                        iconClass: 'text-blue-600 dark:text-blue-400',
+                        quotaBadge: `โควต้า ${formatBytesReadable(supabaseUsage.database.quotaBytes)}`,
+                        usage: supabaseUsage.database,
+                        footnote: null
+                      },
+                      {
+                        key: 'storage',
+                        title: 'พื้นที่เก็บไฟล์ (File Storage)',
+                        icon: HardDrive,
+                        iconClass: 'text-indigo-600 dark:text-indigo-400',
+                        quotaBadge: `โควต้า ${formatBytesReadable(supabaseUsage.storage.quotaBytes)}`,
+                        usage: supabaseUsage.storage,
+                        footnote: `attachments: ${formatBytesReadable(supabaseUsage.attachments.bytes)} (${supabaseUsage.attachments.files.toLocaleString()} ไฟล์) · avatars: ${formatBytesReadable(supabaseUsage.avatars.bytes)} (${supabaseUsage.avatars.files.toLocaleString()} ไฟล์)`
+                      }
+                    ].map(({ key, title, icon: ItemIcon, iconClass, quotaBadge, usage, footnote }) => {
+                      const barClass =
+                        usage.tone === 'critical'
+                          ? 'bg-rose-500 dark:bg-rose-400'
+                          : usage.tone === 'warning'
+                            ? 'bg-amber-500 dark:bg-amber-400'
+                            : 'bg-emerald-500 dark:bg-emerald-400';
+                      const badgeClass =
+                        usage.tone === 'critical'
+                          ? 'bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/30'
+                          : usage.tone === 'warning'
+                            ? 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30'
+                            : 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30';
+
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-2xl p-4 bg-slate-50/80 dark:bg-slate-900/60 border border-[var(--card-border)] flex flex-col gap-3 min-w-0"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <ItemIcon className={`w-4 h-4 shrink-0 ${iconClass}`} aria-hidden="true" />
+                              <span className="text-xs sm:text-sm font-bold text-[var(--text-main)] truncate">
+                                {title}
+                              </span>
+                            </div>
+                            <span className="shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[var(--text-muted)] tabular-nums">
+                              {quotaBadge}
+                            </span>
+                          </div>
+
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="text-lg sm:text-xl font-extrabold text-[var(--text-main)] tabular-nums">
+                              {formatBytesReadable(usage.usedBytes)}
+                              <span className="text-xs font-semibold text-[var(--text-muted)] ml-1.5">
+                                / {formatBytesReadable(usage.quotaBytes)}
+                              </span>
+                            </div>
+                            <span className={`shrink-0 text-xs font-bold px-2 py-0.5 rounded-full border tabular-nums ${badgeClass}`}>
+                              {usage.percentLabel}
+                            </span>
+                          </div>
+
+                          <div
+                            role="progressbar"
+                            aria-valuenow={Math.round(usage.percentRaw * 10) / 10}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-label={`${title} ใช้ไป ${usage.percentLabel}`}
+                            className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+                          >
+                            <div
+                              className={`h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none ${barClass}`}
+                              style={{ width: `${usage.percent}%` }}
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs tabular-nums">
+                            <span className="text-[var(--text-muted)]">
+                              ใช้ไปแล้ว <strong className="text-[var(--text-main)]">{formatBytesReadable(usage.usedBytes)}</strong>
+                            </span>
+                            {usage.overageBytes > 0 ? (
+                              <span className="font-bold text-rose-600 dark:text-rose-400">
+                                เกินโควต้า {formatBytesReadable(usage.overageBytes)}
+                              </span>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">
+                                คงเหลือ <strong className="text-emerald-700 dark:text-emerald-400">{formatBytesReadable(usage.remainingBytes)}</strong>
+                              </span>
+                            )}
+                          </div>
+
+                          {footnote && (
+                            <p className="text-[11px] text-[var(--text-muted)] border-t border-slate-200/70 dark:border-slate-800 pt-2 leading-relaxed tabular-nums">
+                              {footnote}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* SuperAdmin-only Danger Zone */}

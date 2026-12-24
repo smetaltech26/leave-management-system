@@ -1079,3 +1079,25 @@ export const deleteDisciplineRecord = async (id) => {
   if (error) throw error;
   return data;
 };
+
+// ==========================================
+// 7. Supabase Plan Usage (Read-only Admin/SuperAdmin RPC)
+// ==========================================
+
+export const fetchSupabaseUsage = async () => {
+  const { data, error } = await supabase.rpc('lms_get_supabase_usage');
+  if (error) throw error;
+  if (!data || typeof data !== 'object' || !Number.isFinite(Number(data.db_bytes))) {
+    throw new Error('ข้อมูลโควต้าพื้นที่ Supabase ที่ได้รับไม่ถูกต้อง');
+  }
+  return {
+    db_bytes: Number(data.db_bytes) || 0,
+    storage_bytes: Number(data.storage_bytes) || 0,
+    storage_files: Number(data.storage_files) || 0,
+    attachments_bytes: Number(data.attachments_bytes) || 0,
+    attachments_files: Number(data.attachments_files) || 0,
+    avatars_bytes: Number(data.avatars_bytes) || 0,
+    avatars_files: Number(data.avatars_files) || 0,
+    measured_at: data.measured_at || null
+  };
+};

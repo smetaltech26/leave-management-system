@@ -1,0 +1,130 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const loadEsm = (relPath) =>
+  import(pathToFileURL(path.join(__dirname, '..', relPath)).href);
+
+test('buildRemainingAnnualLeaveRows includes only users with remaining annual leave > 0', async () => {
+  const mod = await loadEsm('src/lib/annualLeaveReportExport.js');
+  const agencies = [{ id: 'A1', name: 'SMT' }];
+  const departments = [
+    { id: 'D1', name: 'HR' },
+    { id: 'D2', name: 'Production' }
+  ];
+  const users = [
+    { id: 'U1', employee_id: '101', fullname: 'สมชาย เหลือเต็ม', agency_id: 'A1', department_id: 'D1' },
+    { id: 'U2', employee_id: '102', fullname: 'สมหญิง เหลือบางส่วน', agency_id: 'A1', department_id: 'D1' },
+    { id: 'U3', employee_id: '103', fullname: 'สมศักดิ์ ใช้หมดแล้ว', agency_id: 'A1', department_id: 'D2' },
+    { id: 'U4', employee_id: '104', fullname: 'สมหมาย ไม่มีสิทธิ์', agency_id: 'A1', department_id: 'D2' },
+    { id: 'U5', employee_id: '105', fullname: 'สมศรี ไม่มีpolicy', agency_id: 'A1', department_id: 'D2' }
+  ];
+  const userPolicies = [
+    { user_id: 'U1', leave_type: 'ลาพักร้อน', max_days: 6, year: 2026 },
+    { user_id: 'U2', leave_type: 'ลาพักร้อน', max_days: 6, year: 2026, effective_date: '2026-01-01' },
+    { user_id: 'U3', leave_type: 'ลาพักร้อน', max_days: 6, year: 2026 },
+    { user_id: 'U4', leave_type: 'ลาพักร้อน', max_days: 0, year: 2026 },
+    // Other year policy must not affect 2026
+    { user_id: 'U2', leave_type: 'ลาพักร้อน', max_days: 10, year: 2025 }
+  ];
+  const requests = [
+    // U1: Rejected & archived requests must NOT deduct quota -> stays 6 remaining
+    { id: 'R1', user_id: 'U1', leave_type: 'ลาพักร้อน', date_start: '2026-04-01', leave_duration: 2, status: 'Rejected' },
+    { id: 'R2', user_id: 'U1', leave_type: 'ลาพักร้อน', date_start: '2026-05-01', leave_duration: 1, status: 'Cancelled' },
+    { id: 'R3', user_id: 'U1', leave_type: 'ลาพักร้อน', date_start: '2026-12-01', leave_duration: 1, status: 'Approved', exclude_from_quota: true },
+    { id: 'R4', user_id: 'U1', leave_type: 'ลาพักร้อน', date_start: '2025-12-01', leave_duration: 3, status: 'Approved' },
+    // U2: 2 approved + 1.5 pending = 3.5 used -> 2.5 remaining
+    { id: 'R5', user_id: 'U2', leave_type: 'ลาพักร้อน', date_start: '2026-06-01', leave_duration: 2, status: 'Approved' },
+    { id: 'R6', user_id: 'U2', leave_type: 'ลาพักร้อน', date_start: '2026-07-01', leave_duration: 1.5, status: 'Pending' },
+    // U3: 6 approved -> 0 remaining -> MUST BE EXCLUDED
+    { id: 'R7', user_id: 'U3', leave_type: 'ลาพักร้อน', date_start: '2026-08-01', leave_duration: 6, status: 'Approved' }
+  ];
+
+  const result = mod.buildRemainingAnnualLeaveRows({
+    users,
+    userPolicies,
+    requests,
+    agencies,
+    departments,
+    year: 2026,
+    now: new Date('2026-12-24T08:00:00Z')
+  });
+
+  assert.equal(result.year, 2026);
+  assert.equal(result.totalWithQuotaCount, 3); // U1, U2, U3
+  assert.equal(result.rows.length, 2); // Only U1 and U2 still have > 0 remaining
+  assert.equal(result.rows[0].userId, 'U1');
+  assert.equal(result.rows[0].remainingDays, 6);
+  assert.equal(result.rows[0].usedDays, 0);
+  assert.equal(result.rows[1].userId, 'U2');
+  assert.equal(result.rows[1].approvedUsedDays, 2);
+  assert.equal(result.rows[1].pendingUsedDays, 1.5);
+  assert.equal(result.rows[1].usedDays, 3.5);
+  assert.equal(result.rows[1].remainingDays, 2.5);
+
+  // Export detail & dept summary sheets
+  const detail = mod.buildRemainingAnnualLeaveExportRows(result.rows);
+  assert.equal(detail.length, 2);
+  assert.equal(detail[0]['พักร้อนคงเหลือ (วัน)'], 6);
+  assert.equal(detail[1]['รออนุมัติ (วัน)'], 1.5);
+  assert.equal(detail[1]['วันที่เริ่มมีสิทธิ์'], '01/01/2026');
+
+  const summary = mod.buildRemainingAnnualLeaveDeptSummaryRows(result.rows);
+  assert.equal(summary.length, 1);
+  assert.equal(summary[0]['ฝ่าย/แผนก'], 'HR');
+  assert.equal(summary[0]['จำนวนพนักงานที่เหลือสิทธิ์ (คน)'], 2);
+  assert.equal(summary[0]['สิทธิ์พักร้อนรวม (วัน)'], 12);
+  assert.equal(summary[0]['ใช้ไปแล้วรวม (วัน)'], 3.5);
+  assert.equal(summary[0]['พักร้อนคงเหลือรวม (วัน)'], 8.5);
+});
+
+test('annual leave report Excel export centers every header and body cell across both sheets', async () => {
+  const XLSX = require('xlsx');
+  const mod = await loadEsm('src/lib/annualLeaveReportExport.js');
+  const { buildCenteredXlsxBytes } = await loadEsm('src/lib/reportExport.js');
+
+  const detail = mod.buildRemainingAnnualLeaveExportRows([
+    {
+      employeeId: '101',
+      fullname: 'สมชาย ใจดี',
+      agencyName: 'SMT',
+      departmentName: 'HR',
+      year: 2026,
+      maxDays: 6,
+      usedDays: 2,
+      pendingUsedDays: 0,
+      remainingDays: 4,
+      effectiveDate: null
+    }
+  ]);
+  const summary = mod.buildRemainingAnnualLeaveDeptSummaryRows([
+    {
+      agencyName: 'SMT',
+      departmentName: 'HR',
+      maxDays: 6,
+      usedDays: 2,
+      remainingDays: 4
+    }
+  ]);
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detail), 'รายงานพักร้อนคงเหลือ');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), 'สรุปตามแผนก');
+
+  const bytes = buildCenteredXlsxBytes(XLSX, wb);
+  const cfb = XLSX.CFB.read(bytes, { type: 'array' });
+  const decoder = new TextDecoder('utf-8');
+  const stylesXml = decoder.decode(new Uint8Array(XLSX.CFB.find(cfb, '/xl/styles.xml').content));
+  assert.equal((stylesXml.match(/<alignment horizontal="center" vertical="center"\/>/g) || []).length, 2);
+  assert.ok(stylesXml.includes('<font><b/>'));
+
+  for (const sheetPath of ['/xl/worksheets/sheet1.xml', '/xl/worksheets/sheet2.xml']) {
+    const xml = decoder.decode(new Uint8Array(XLSX.CFB.find(cfb, sheetPath).content));
+    const cellTags = xml.match(/<c\b[^>]*>/g) || [];
+    assert.ok(cellTags.length > 0);
+    for (const tag of cellTags) {
+      assert.equal((tag.match(/\bs="/g) || []).length, 1);
+    }
+  }
+});

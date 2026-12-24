@@ -1,4 +1,4 @@
-import { Home, CheckSquare, Calendar, Users, FileWarning, Settings, FileText, ClipboardList, PlusCircle, LogOut, ShieldCheck, X } from 'lucide-react';
+import { Home, CheckSquare, Calendar, Users, FileWarning, Settings, FileText, ClipboardList, Luggage, PlusCircle, LogOut, ShieldCheck, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 export default function Sidebar({ activeTab, setActiveTab, currentUser, setCurrentUser, pendingCount, onOpenLeaveModal, permissions, isMobileMenuOpen, setIsMobileMenuOpen }) {
@@ -72,12 +72,20 @@ export default function Sidebar({ activeTab, setActiveTab, currentUser, setCurre
         ? checkPermission('sidebarManu16')
         : (currentUser?.role === 'SuperAdmin' || currentUser?.role === 'Admin')
     },
+    { 
+      id: 'annual-leave-report', 
+      label: 'รายงานพักร้อนคงเหลือ', 
+      icon: Luggage,
+      show: permissions?.some(p => p.MenuItems === 'sidebarManu17')
+        ? checkPermission('sidebarManu17')
+        : currentUser?.role === 'SuperAdmin'
+    },
   ];
 
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="group w-[5.5rem] hover:w-64 glass-panel-clean border-r border-slate-200 dark:border-[var(--card-border)] py-6 px-3 hidden md:flex flex-col justify-between min-h-[calc(100vh-65px)] transition-all duration-300 relative z-40 overflow-hidden">
+      <aside className="group w-[5.5rem] hover:w-72 glass-panel-clean border-r border-slate-200 dark:border-[var(--card-border)] py-6 px-3 hidden md:flex flex-col justify-between min-h-[calc(100vh-65px)] transition-all duration-300 relative z-40 overflow-hidden">
         <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0 space-y-6 pb-4">
 
 
@@ -93,7 +101,7 @@ export default function Sidebar({ activeTab, setActiveTab, currentUser, setCurre
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
                   title={item.label}
-                  className={`w-full flex items-center px-4 py-3.5 rounded-2xl font-bold text-base transition-all overflow-hidden ${
+                  className={`w-full flex items-center px-4 py-3.5 rounded-2xl font-bold text-[15px] transition-all overflow-hidden ${
                     isActive
                       ? 'bg-blue-500 dark:bg-blue-900/30 text-white dark:text-blue-400 shadow-md shadow-blue-500/20 dark:shadow-none'
                       : 'text-[var(--text-muted)] dark:text-[var(--text-muted)] hover:text-[var(--text-main)] dark:hover:text-[var(--text-main)] hover:bg-slate-100 dark:hover:bg-[var(--card-bg)]/60'
@@ -102,7 +110,7 @@ export default function Sidebar({ activeTab, setActiveTab, currentUser, setCurre
                   <div className="flex-shrink-0 flex items-center justify-center">
                     <Icon className={`w-[22px] h-[22px] ${isActive ? 'text-white dark:text-blue-400' : 'text-[var(--text-muted)] group-hover:text-[var(--text-main)] dark:group-hover:text-[var(--text-main)]'}`} />
                   </div>
-                  <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap ml-4">
+                  <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap ml-3.5">
                     {item.label}
                   </span>
                   
@@ -165,7 +173,7 @@ export default function Sidebar({ activeTab, setActiveTab, currentUser, setCurre
                     setIsMobileMenuOpen(false);
                   }}
                   title={item.label}
-                  className={`w-full flex items-center px-4 py-3.5 rounded-2xl font-bold text-base transition-all overflow-hidden ${
+                  className={`w-full flex items-center px-4 py-3.5 rounded-2xl font-bold text-[15px] transition-all overflow-hidden ${
                     isActive
                       ? 'bg-blue-500 dark:bg-blue-900/30 text-white dark:text-blue-400 shadow-md shadow-blue-500/20 dark:shadow-none'
                       : 'text-[var(--text-muted)] dark:text-[var(--text-muted)] hover:text-[var(--text-main)] dark:hover:text-[var(--text-main)] hover:bg-slate-100 dark:hover:bg-[var(--card-bg)]/60'
@@ -174,7 +182,7 @@ export default function Sidebar({ activeTab, setActiveTab, currentUser, setCurre
                   <div className="flex-shrink-0 flex items-center justify-center">
                     <Icon className={`w-[22px] h-[22px] ${isActive ? 'text-white dark:text-blue-400' : 'text-[var(--text-muted)]'}`} />
                   </div>
-                  <span className="ml-4">{item.label}</span>
+                  <span className="ml-3.5 whitespace-nowrap">{item.label}</span>
                   
                   {item.badge && (
                     <span className="ml-auto px-2 py-0.5 text-xs font-extrabold bg-rose-500 text-white rounded-full shadow-sm">

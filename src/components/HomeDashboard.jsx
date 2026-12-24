@@ -14,7 +14,8 @@ import {
   normalizeEffectiveDate,
   getActivePoliciesForUser,
   getActiveQuotaYearForUser,
-  isRequestCountedInQuota
+  isRequestCountedInQuota,
+  isRequestInCurrentHomeHistory
 } from '../lib/leaveTypeUtils';
 
 export default function HomeDashboard({ currentUser, userPolicies, requests, onDeleteRequest, onOpenLeaveModal, setActiveTab, agencies, departments, users, onRefresh, leaveTypes = [], holidays = [], disciplineRecords = [] }) {
@@ -24,7 +25,10 @@ export default function HomeDashboard({ currentUser, userPolicies, requests, onD
 
   const activeQuotaYear = useMemo(() => getActiveQuotaYearForUser(userPolicies, currentUser?.id), [userPolicies, currentUser?.id]);
   const myPolicies = useMemo(() => getActivePoliciesForUser(userPolicies, currentUser?.id), [userPolicies, currentUser?.id]);
-  const myRequests = useMemo(() => (requests || []).filter(r => r.user_id === currentUser?.id), [requests, currentUser?.id]);
+  const myRequests = useMemo(
+    () => (requests || []).filter(r => isRequestInCurrentHomeHistory(r, currentUser?.id, activeQuotaYear)),
+    [requests, currentUser?.id, activeQuotaYear]
+  );
 
   return (
     <div className="space-y-7 animate-in fade-in duration-200">
@@ -180,7 +184,7 @@ export default function HomeDashboard({ currentUser, userPolicies, requests, onD
         </div>
       </div>
 
-      {/* Attendance & Discipline Score Dashboard */}
+      {/* Attendance & Discipline Score Dashboard (Dual Compact Cards: Salary Review + Bonus) */}
       <AttendanceScoreSection
         currentUser={currentUser}
         requests={requests}
@@ -192,7 +196,7 @@ export default function HomeDashboard({ currentUser, userPolicies, requests, onD
       <div className="bg-white dark:bg-[var(--card-bg)] rounded-3xl border border-slate-200 dark:border-[var(--card-border)] overflow-hidden shadow-sm">
         <div className="p-4 border-b border-slate-200 dark:border-[var(--card-border)] bg-slate-50/50 dark:bg-slate-800/30 flex justify-between items-center">
           <h3 className="text-base md:text-lg font-extrabold text-[var(--text-main)] flex items-center gap-2">
-            🕒 ประวัติคำขอลางานล่าสุดของคุณ ({myRequests.length})
+            🕒 ประวัติคำขอลางานล่าสุดของคุณ ประจำปี {activeQuotaYear} ({myRequests.length})
           </h3>
 
         </div>

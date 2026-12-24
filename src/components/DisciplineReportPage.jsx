@@ -453,40 +453,40 @@ export default function DisciplineReportPage({
                       <img
                         src={user?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.fullname || row.user_id)}&background=random`}
                         alt={user?.fullname || row.user_id}
-                        width="44"
-                        height="44"
-                        className="w-11 h-11 rounded-full object-cover ring-2 ring-blue-500/20 shrink-0"
+                        width="64"
+                        height="64"
+                        className="w-16 h-16 rounded-full object-cover ring-2 ring-blue-500/20 shrink-0"
                       />
                       <div className="min-w-0">
-                        <div className="font-bold text-sm text-[var(--text-main)] truncate">{user?.fullname || row.user_id}</div>
-                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                        <div className="font-bold text-[15px] text-[var(--text-main)] truncate">{user?.fullname || row.user_id}</div>
+                        <div className="text-xs text-[var(--text-muted)] truncate">
                           {user?.employee_id ? `รหัส ${user.employee_id} • ` : ''}{getAgencyName(user)} | {getDeptName(user)}
                         </div>
                       </div>
                     </div>
-                    <span className="text-xs font-extrabold text-rose-600 dark:text-rose-400 tabular-nums shrink-0">
+                    <span className="text-base font-extrabold text-rose-600 dark:text-rose-400 tabular-nums shrink-0">
                       -{formatScoreNumber(row.deduction)}
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`px-2 py-0.5 text-[11px] font-bold rounded-md border ${row.badgeClass}`}>
+                    <span className={`px-2.5 py-1 text-xs font-bold rounded-md border ${row.badgeClass}`}>
                       {row.typeLabel}
                     </span>
                     {row.source === 'leave_request' && (
-                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-md bg-slate-100 dark:bg-slate-800 text-[var(--text-muted)] border border-slate-200 dark:border-slate-700">
+                      <span className="px-2 py-0.5 text-[11px] font-bold rounded-md bg-slate-100 dark:bg-slate-800 text-[var(--text-muted)] border border-slate-200 dark:border-slate-700">
                         จากใบลา {row.recordId}
                       </span>
                     )}
                     {row.late_time && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
-                        <Clock className="w-3 h-3" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
+                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                         {row.late_time} น.
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 rounded-xl p-2.5 border border-slate-100 dark:border-slate-700/50 text-xs tabular-nums">
+                  <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 rounded-xl p-3 border border-slate-100 dark:border-slate-700/50 text-sm tabular-nums">
                     <div>
                       <span className="text-[var(--text-muted)]">วันที่: </span>
                       <strong className="text-[var(--text-main)]">
@@ -500,7 +500,7 @@ export default function DisciplineReportPage({
                   </div>
 
                   {row.note && (
-                    <p className="text-xs text-[var(--text-muted)] line-clamp-2 break-words">
+                    <p className="text-sm text-[var(--text-muted)] line-clamp-2 break-words">
                       <span className="font-bold text-[var(--text-main)]">เหตุผล: </span>{row.note}
                     </p>
                   )}
@@ -512,9 +512,9 @@ export default function DisciplineReportPage({
                           href={row.attachment_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 text-[11px] font-bold"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 text-xs font-bold"
                         >
-                          <Paperclip className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          <Paperclip className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>เอกสารแนบ</span>
                         </a>
                       )}
@@ -553,7 +553,7 @@ export default function DisciplineReportPage({
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="bg-slate-50 dark:bg-slate-800/50 text-xs font-bold text-[var(--text-main)] border-b border-slate-200 dark:border-[var(--card-border)]">
+              <tr className="bg-slate-50 dark:bg-slate-800/50 text-sm font-bold text-[var(--text-main)] border-b border-slate-200 dark:border-[var(--card-border)]">
                 {canDelete && (
                   <th className="py-3.5 px-4 w-12 text-center">
                     <input
@@ -567,7 +567,7 @@ export default function DisciplineReportPage({
                     />
                   </th>
                 )}
-                <th className="py-3.5 px-4">พนักงาน</th>
+                <th className="py-3.5 pr-4 pl-[92px]">พนักงาน</th>
                 <th className="py-3.5 px-3 text-center whitespace-nowrap">รหัสพนักงาน</th>
                 <th className="py-3.5 px-3 text-center">ประเภท</th>
                 <th className="py-3.5 px-3 text-center whitespace-nowrap">วันที่เริ่ม - สิ้นสุด</th>
@@ -616,43 +616,43 @@ export default function DisciplineReportPage({
                           <img
                             src={user?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.fullname || row.user_id)}&background=random`}
                             alt={user?.fullname || row.user_id}
-                            width="44"
-                            height="44"
-                            className="w-11 h-11 rounded-full object-cover ring-2 ring-slate-100 dark:ring-slate-800 shrink-0"
+                            width="64"
+                            height="64"
+                            className="w-16 h-16 rounded-full object-cover ring-2 ring-slate-100 dark:ring-slate-800 shrink-0"
                           />
                           <div className="min-w-0">
-                            <div className="font-bold text-[var(--text-main)] text-sm whitespace-nowrap">{user?.fullname || row.user_id}</div>
-                            <div className="text-[11px] text-[var(--text-muted)] whitespace-nowrap">
+                            <div className="font-bold text-[var(--text-main)] text-[15px] whitespace-nowrap">{user?.fullname || row.user_id}</div>
+                            <div className="text-xs text-[var(--text-muted)] whitespace-nowrap">
                               {getAgencyName(user)} | {getDeptName(user)}
                             </div>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-center font-bold tabular-nums text-[var(--text-main)]">
+                      <td className="py-3 px-3 text-center text-[15px] font-bold tabular-nums text-[var(--text-main)]">
                         {user?.employee_id || '-'}
                       </td>
                       <td className="py-3 px-3 text-center">
                         <div className="flex flex-col items-center gap-1">
-                          <span className={`px-2.5 py-0.5 text-[11px] font-bold rounded-md border whitespace-nowrap ${row.badgeClass}`}>
+                          <span className={`px-3 py-1 text-xs font-bold rounded-md border whitespace-nowrap ${row.badgeClass}`}>
                             {row.typeLabel}
                           </span>
                           {row.source === 'leave_request' && (
-                            <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                            <span className="text-[11px] font-mono text-[var(--text-muted)]">
                               จากใบลา {row.recordId}
                             </span>
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-center text-xs tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-3 text-center text-sm tabular-nums whitespace-nowrap">
                         <div className="font-bold text-[var(--text-main)]">{formatCycleDateDMY(row.date_start)}</div>
                         {row.date_end && row.date_end !== row.date_start && (
                           <>
-                            <div className="text-[10px] text-[var(--text-muted)]">ถึง</div>
+                            <div className="text-xs text-[var(--text-muted)]">ถึง</div>
                             <div className="font-bold text-[var(--text-main)]">{formatCycleDateDMY(row.date_end)}</div>
                           </>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-center text-xs tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-3 text-center text-sm tabular-nums whitespace-nowrap">
                         {row.late_time ? (
                           <span className="font-bold text-amber-700 dark:text-amber-300">{row.late_time} น.</span>
                         ) : (
@@ -661,10 +661,10 @@ export default function DisciplineReportPage({
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-center font-extrabold text-rose-600 dark:text-rose-400 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-3 text-center text-base font-extrabold text-rose-600 dark:text-rose-400 tabular-nums whitespace-nowrap">
                         -{formatScoreNumber(row.deduction)}
                       </td>
-                      <td className="py-3 px-4 text-xs text-[var(--text-muted)] max-w-[220px] truncate" title={row.note}>
+                      <td className="py-3 px-4 text-sm text-[var(--text-muted)] max-w-[240px] truncate" title={row.note}>
                         {row.note || '-'}
                       </td>
                       <td className="py-3 px-3 text-center">
@@ -674,13 +674,13 @@ export default function DisciplineReportPage({
                             target="_blank"
                             rel="noopener noreferrer"
                             title={row.attachment_name || 'ดูเอกสารแนบ'}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 text-[11px] font-bold hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors whitespace-nowrap"
                           >
-                            <Paperclip className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <Paperclip className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                             <span>ดูไฟล์</span>
                           </a>
                         ) : (
-                          <span className="text-slate-400 text-xs">-</span>
+                          <span className="text-slate-400 text-sm">-</span>
                         )}
                       </td>
                       <td className="py-3 px-3 text-center">

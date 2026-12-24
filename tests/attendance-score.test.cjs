@@ -423,3 +423,47 @@ test('half-day morning/afternoon absent records deduct 0.5 and show period label
   assert.equal(detail.find((r) => r['แหล่งข้อมูล'] === 'ใบลา (LEV-0740)')['จำนวน'], '0.5 วัน (เช้า)');
   assert.equal(detail.find((r) => r['แหล่งข้อมูล'] === 'บันทึกมาสาย & ใบเตือน')['จำนวน'], '0.5 วันทำงาน (บ่าย)');
 });
+
+test('salary review evaluation cycle strictly follows 21/03 to 20/03 and scores independently from bonus cycle', async () => {
+  const utils = await loadEsm('src/lib/attendanceScoreUtils.js');
+
+  assert.equal(utils.getSalaryScoreCycleForDate('2026-03-20').label, '21/03/2025 - 20/03/2026');
+  assert.equal(utils.getSalaryScoreCycleForDate('2026-03-21').label, '21/03/2026 - 20/03/2027');
+  assert.equal(utils.getSalaryScoreCycleForDate('2026-12-24').label, '21/03/2026 - 20/03/2027');
+  assert.equal(utils.getSalaryScoreCycleForDate('2027-03-20').label, '21/03/2026 - 20/03/2027');
+  assert.equal(utils.getSalaryScoreCycleForDate('2027-03-21').label, '21/03/2027 - 20/03/2028');
+
+  const salaryCycle = utils.buildSalaryScoreCycle(2026);
+  const bonusCycle = utils.buildScoreCycle(2026);
+
+  assert.equal(salaryCycle.type, 'salary');
+  assert.equal(salaryCycle.ruleRangeLabel, '21 มี.ค. – 20 มี.ค.');
+  assert.equal(bonusCycle.type, 'bonus');
+  assert.equal(bonusCycle.ruleRangeLabel, '21 พ.ย. – 20 พ.ย.');
+
+  const requests = [
+    // Before both 2026 cycles -> ignored in both
+    { id: 'L-OLD', user_id: 'U-CYCLE', leave_type: 'ขาดงาน', date_start: '2026-03-20', date_end: '2026-03-20', leave_duration: 1, status: 'Approved' },
+    // Salary cycle 2026 only (2026-05-10)
+    { id: 'L-SAL', user_id: 'U-CYCLE', leave_type: 'ขาดงาน', date_start: '2026-05-10', date_end: '2026-05-10', leave_duration: 2, status: 'Approved' },
+    // Both salary & bonus cycles 2026 (2026-12-10)
+    { id: 'L-BOTH', user_id: 'U-CYCLE', leave_type: 'ลากิจได้รับค่าจ้าง', date_start: '2026-12-10', date_end: '2026-12-10', leave_duration: 1, status: 'Approved' }
+  ];
+
+  const disciplineRecords = [
+    { id: 'D-OLD', user_id: 'U-CYCLE', record_type: 'verbal_warning', record_date: '2026-03-20' },
+    { id: 'D-SAL', user_id: 'U-CYCLE', record_type: 'verbal_warning', record_date: '2026-05-10' },
+    { id: 'D-BOTH', user_id: 'U-CYCLE', record_type: 'late', record_date: '2026-12-10', late_time: '08:20:00' }
+  ];
+
+  const salaryResult = utils.calculateAttendanceScore({ userId: 'U-CYCLE', requests, disciplineRecords, cycle: salaryCycle });
+  const bonusResult = utils.calculateAttendanceScore({ userId: 'U-CYCLE', requests, disciplineRecords, cycle: bonusCycle });
+
+  // Salary: L-SAL (2) + L-BOTH (0.75) + D-SAL (2) + D-BOTH (0.25) = 5 -> 95
+  assert.equal(salaryResult.totalDeduction, 5);
+  assert.equal(salaryResult.finalScore, 95);
+
+  // Bonus: L-BOTH (0.75) + D-BOTH (0.25) = 1 -> 99
+  assert.equal(bonusResult.totalDeduction, 1);
+  assert.equal(bonusResult.finalScore, 99);
+});

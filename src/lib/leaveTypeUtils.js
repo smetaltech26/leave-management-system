@@ -233,6 +233,21 @@ export const isNovDecRequest = (request) => {
 };
 
 /**
+ * ตรวจสอบว่าคำขอลาควรแสดงในบล็อก "ประวัติคำขอลางานล่าสุดของคุณ" หน้าแรกหรือไม่
+ * แสดงเฉพาะคำขอของพนักงานในปีโควต้าปัจจุบัน และซ่อนรายการที่ถูก archive ข้ามปี (exclude_from_quota = true)
+ * โดยหน้ารายงานและปฏิทินยังคงแสดงข้อมูลที่ยังไม่ถูกลบครบทั้งหมด
+ */
+export const isRequestInCurrentHomeHistory = (
+  request,
+  userId,
+  targetYear = new Date().getFullYear()
+) => {
+  if (!request || request.user_id !== userId) return false;
+  if (request.exclude_from_quota === true) return false;
+  return Number(getRequestCalendarYear(request)) === Number(targetYear);
+};
+
+/**
  * ตรวจสอบว่าคำขอลานี้ควรถูกนำมาคิดยอดโควต้าใช้ไปในปีเป้าหมายหรือไม่
  * - รายการที่ exclude_from_quota = true (เช่น พ.ย.–ธ.ค. ที่เก็บไว้หลังรีเซ็ต) จะไม่ถูกนำมาคิดโควต้า
  * - รายการที่อยู่นอกปีเป้าหมาย (quotaYear) จะไม่ถูกนำมาคิดโควต้า -> โควต้าเริ่มนับใหม่ 1 ม.ค. ทุกปี

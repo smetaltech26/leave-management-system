@@ -271,7 +271,9 @@ export default function ReportPage({ requests, users, agencies, departments, lea
                         <img 
                           src={reqUser?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(reqUser?.fullname || r.user_id)}&background=random`} 
                           alt={reqUser?.fullname}
-                          className="w-12 h-12 rounded-full object-cover ring-2 ring-blue-500/20"
+                          width="64"
+                          height="64"
+                          className="w-16 h-16 shrink-0 rounded-full object-cover ring-2 ring-blue-500/20"
                         />
                       </div>
                       <div className="min-w-0">
@@ -351,7 +353,9 @@ export default function ReportPage({ requests, users, agencies, departments, lea
                         <img 
                           src={reqUser?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(reqUser?.fullname || r.user_id)}&background=random`} 
                           alt={reqUser?.fullname}
-                          className="w-12 h-12 rounded-full object-cover ring-2 ring-blue-500/20"
+                          width="64"
+                          height="64"
+                          className="w-16 h-16 shrink-0 rounded-full object-cover ring-2 ring-blue-500/20"
                         />
                       </div>
                       <div className="min-w-0">
@@ -412,7 +416,7 @@ export default function ReportPage({ requests, users, agencies, departments, lea
                     onChange={toggleAll} disabled={isDeleting || !filteredRequests.length} className="w-5 h-5 accent-blue-600" />
                 </th>}
                 <th className="py-4 px-6 font-bold whitespace-nowrap">รหัสคำขอ</th>
-                <th className="py-4 pr-6 pl-[88px] font-bold">พนักงาน</th>
+                <th className="py-4 pr-6 pl-[104px] font-bold">พนักงาน</th>
                 <th className="py-4 px-6 font-bold text-center">รหัสพนักงาน</th>
                 <th className="py-4 px-6 font-bold text-center">ประเภท</th>
                 <th className="py-4 px-6 font-bold text-center">วันที่เริ่ม - สิ้นสุด</th>
@@ -438,7 +442,7 @@ export default function ReportPage({ requests, users, agencies, departments, lea
                       <td className="py-4 px-6 font-mono text-slate-500 dark:text-slate-400 text-xs">{r.id}</td>
                       <td className="py-4 px-6">
                         <div className="flex items-center gap-4">
-                          <img src={reqUser?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(reqUser?.fullname || r.user_id)}&background=random`} alt="" className="w-12 h-12 rounded-full object-cover shadow-sm border border-slate-200 dark:border-slate-700" />
+                          <img src={reqUser?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(reqUser?.fullname || r.user_id)}&background=random`} alt="" width="64" height="64" className="w-16 h-16 shrink-0 rounded-full object-cover shadow-sm border border-slate-200 dark:border-slate-700" />
                           <div>
                             <div className="font-bold text-[var(--text-main)] text-sm">{reqUser?.fullname || r.user_id}</div>
                             <div className="text-xs text-[var(--text-muted)] mt-0.5">{agencies?.find(a => a.id === reqUser?.agency_id)?.name || reqUser?.agency_id || 'SMT'} | {departments?.find(d => d.id === reqUser?.department_id)?.name || reqUser?.department_id || 'ทั่วไป'}</div>

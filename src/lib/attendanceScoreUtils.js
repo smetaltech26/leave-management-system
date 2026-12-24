@@ -143,12 +143,14 @@ export const buildScoreCycle = (startYear) => {
   const endYear = y + 1;
   return {
     key: `${y}-${endYear}`,
+    type: 'bonus',
     startYear: y,
     endYear,
     startDate: `${y}-11-21`,
     endDate: `${endYear}-11-20`,
     label: `21/11/${y} - 20/11/${endYear}`,
-    shortLabel: `${y}/${endYear}`
+    shortLabel: `${y}/${endYear}`,
+    ruleRangeLabel: '21 พ.ย. – 20 พ.ย.'
   };
 };
 
@@ -166,6 +168,40 @@ export const getScoreCycleForDate = (dateInput) => {
 
 export const getCurrentScoreCycle = (now = new Date()) =>
   getScoreCycleForDate(getBangkokTodayIso(now));
+
+/**
+ * สร้าง object รอบประเมินปรับเงินเดือน 21/03/startYear - 20/03/(startYear+1)
+ */
+export const buildSalaryScoreCycle = (startYear) => {
+  const y = Number(startYear);
+  const endYear = y + 1;
+  return {
+    key: `salary-${y}-${endYear}`,
+    type: 'salary',
+    startYear: y,
+    endYear,
+    startDate: `${y}-03-21`,
+    endDate: `${endYear}-03-20`,
+    label: `21/03/${y} - 20/03/${endYear}`,
+    shortLabel: `${y}/${endYear}`,
+    ruleRangeLabel: '21 มี.ค. – 20 มี.ค.'
+  };
+};
+
+/**
+ * คำนวณรอบประเมินปรับเงินเดือนจากวันที่ระบุ (กติกา: 21 มี.ค. – 20 มี.ค. ของปีถัดไป)
+ */
+export const getSalaryScoreCycleForDate = (dateInput) => {
+  const iso = normalizeIsoDate(dateInput) || getBangkokTodayIso();
+  const year = Number(iso.slice(0, 4));
+  const month = Number(iso.slice(5, 7));
+  const day = Number(iso.slice(8, 10));
+  const startYear = month > 3 || (month === 3 && day >= 21) ? year : year - 1;
+  return buildSalaryScoreCycle(startYear);
+};
+
+export const getCurrentSalaryScoreCycle = (now = new Date()) =>
+  getSalaryScoreCycleForDate(getBangkokTodayIso(now));
 
 export const isDateInScoreCycle = (dateInput, cycle) => {
   const iso = normalizeIsoDate(dateInput);

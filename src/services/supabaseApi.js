@@ -770,6 +770,12 @@ const getBangkokYearMonth = (now = new Date()) => {
   return { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1 };
 };
 
+export const getAnnualResetRetainStartIso = (now = new Date()) => {
+  const { year: nowYear, month: nowMonth } = getBangkokYearMonth(now);
+  const targetYear = nowMonth >= 11 ? nowYear + 1 : nowYear;
+  return `${String(targetYear - 1).padStart(4, '0')}-03-21`;
+};
+
 export const isRetainedDisciplineAttachmentRecord = (record, now = new Date()) => {
   const rawDate = typeof record?.record_date === 'string' ? record.record_date.trim().split('T')[0] : '';
   const match = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -781,11 +787,7 @@ export const isRetainedDisciplineAttachmentRecord = (record, now = new Date()) =
   if (year > 2400) year -= 543;
   const normalized = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
-  if (month === 11 || month === 12) return true;
-
-  const { year: nowYear, month: nowMonth } = getBangkokYearMonth(now);
-  const targetYear = nowMonth >= 11 ? nowYear + 1 : nowYear;
-  return normalized >= `${targetYear}-01-01`;
+  return normalized >= getAnnualResetRetainStartIso(now);
 };
 
 const fetchDisciplineAttachmentRows = async () => {
@@ -811,7 +813,7 @@ export const listRetainedAttachmentStoragePaths = async (now = new Date()) => {
     if (p) retained.add(p);
   }
 
-  // Retain discipline attachments ONLY for Nov-Dec (and new-year >= targetYear-01-01), matching leave reset rules.
+  // Retain discipline attachments from 21 Mar of (targetYear - 1) onwards, matching Button 1 annual reset rules.
   const disciplineAttachmentRows = await fetchDisciplineAttachmentRows();
   for (const row of disciplineAttachmentRows) {
     if (!isRetainedDisciplineAttachmentRecord(row, now)) continue;
@@ -876,7 +878,7 @@ export const purgeAttachmentStorageBucket = async (confirmationText, now = new D
     throw new Error('ไม่สามารถลบไฟล์ใน Storage Bucket ได้ (สิทธิ์ RLS ยังไม่อนุญาต) กรุณารัน SQL Migration เพิ่มสิทธิ์ลบสำหรับ SuperAdmin ก่อน');
   }
 
-  // Clear attachment links on old (Jan-Oct) discipline records whose files were purged, keeping history & scores intact.
+  // Clear attachment links on old discipline records (before 21 Mar of targetYear - 1) whose files were purged, keeping history & scores intact.
   const remainingSet = new Set(remainingAll);
   const targetPathSet = new Set(targetPaths);
   const purgedRecordIds = (disciplineRows || [])

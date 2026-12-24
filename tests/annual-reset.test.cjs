@@ -231,10 +231,11 @@ test('storage cleanup preserves files referenced by retained Nov-Dec attachments
   assert.deepEqual(plain(removedBatches), [['LEV-0010/LEV-0010-ATT-1.jpg']]);
 });
 
-test('storage cleanup preserves discipline attachments ONLY for Nov-Dec (and new year) and purges Jan-Oct ones', async () => {
+test('storage cleanup retains discipline attachments from 21 Mar of (targetYear - 1) onwards and purges older ones', async () => {
   const removedBatches = [];
   const clearedIds = [];
-  const fixedNow = new Date('2026-12-23T09:00:00Z');
+  const fixedNow = new Date('2026-12-24T09:00:00Z');
+  const nextYearNow = new Date('2027-12-24T09:00:00Z');
   const state = {
     '': [
       { name: 'LEV-0005', id: null, metadata: null },
@@ -247,8 +248,10 @@ test('storage cleanup preserves discipline attachments ONLY for Nov-Dec (and new
       { name: 'USER-010', id: null, metadata: null }
     ],
     'discipline/USER-010': [
-      { name: '2026-05-15_old_warn.pdf', id: 'f2', metadata: { size: 700 } },
-      { name: '2026-12-23_warn.pdf', id: 'f3', metadata: { size: 900 } }
+      { name: '2026-03-20_old_warn.pdf', id: 'f2', metadata: { size: 700 } },
+      { name: '2026-03-21_kept_warn.pdf', id: 'f3', metadata: { size: 800 } },
+      { name: '2026-05-15_kept_warn.pdf', id: 'f4', metadata: { size: 850 } },
+      { name: '2026-12-23_warn.pdf', id: 'f5', metadata: { size: 900 } }
     ]
   };
 
@@ -271,7 +274,9 @@ test('storage cleanup preserves discipline attachments ONLY for Nov-Dec (and new
                 range: async (from) => ({
                   data: from === 0
                     ? [
-                        { id: 'd-old', record_date: '2026-05-15', attachment_url: 'https://example.supabase.co/storage/v1/object/public/attachments/discipline/USER-010/2026-05-15_old_warn.pdf' },
+                        { id: 'd-old', record_date: '2026-03-20', attachment_url: 'https://example.supabase.co/storage/v1/object/public/attachments/discipline/USER-010/2026-03-20_old_warn.pdf' },
+                        { id: 'd-mar21', record_date: '2026-03-21', attachment_url: 'https://example.supabase.co/storage/v1/object/public/attachments/discipline/USER-010/2026-03-21_kept_warn.pdf' },
+                        { id: 'd-may', record_date: '2026-05-15', attachment_url: 'https://example.supabase.co/storage/v1/object/public/attachments/discipline/USER-010/2026-05-15_kept_warn.pdf' },
                         { id: 'd-dec', record_date: '2026-12-23', attachment_url: 'https://example.supabase.co/storage/v1/object/public/attachments/discipline/USER-010/2026-12-23_warn.pdf' }
                       ]
                     : [],
@@ -315,26 +320,34 @@ test('storage cleanup preserves discipline attachments ONLY for Nov-Dec (and new
     }
   });
 
-  // Helper checks
-  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2026-10-31' }, fixedNow), false);
-  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2026-11-01' }, fixedNow), true);
+  // Helper checks for 21 Mar cutoff
+  assert.equal(api.getAnnualResetRetainStartIso(fixedNow), '2026-03-21');
+  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2026-03-20' }, fixedNow), false);
+  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2026-03-21' }, fixedNow), true);
+  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2026-05-15' }, fixedNow), true);
   assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2026-12-23' }, fixedNow), true);
   assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2027-01-02' }, fixedNow), true);
 
+  // Next year rollover (2027-12-24 -> targetYear 2028 -> retainStart 2027-03-21)
+  assert.equal(api.getAnnualResetRetainStartIso(nextYearNow), '2027-03-21');
+  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2026-12-23' }, nextYearNow), false);
+  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2027-03-20' }, nextYearNow), false);
+  assert.equal(api.isRetainedDisciplineAttachmentRecord({ record_date: '2027-03-21' }, nextYearNow), true);
+
   const summary = await api.getAttachmentStorageSummary(fixedNow);
-  assert.equal(summary.total_files, 3);
-  assert.equal(summary.retained_files, 1);
+  assert.equal(summary.total_files, 5);
+  assert.equal(summary.retained_files, 3);
   assert.equal(summary.orphan_files, 2);
   assert.deepEqual(plain(summary.orphan_paths), [
     'LEV-0005/LEV-0005-ATT-1.jpg',
-    'discipline/USER-010/2026-05-15_old_warn.pdf'
+    'discipline/USER-010/2026-03-20_old_warn.pdf'
   ]);
 
   const res = await api.purgeAttachmentStorageBucket(api.STORAGE_PURGE_CONFIRMATION_TEXT, fixedNow);
-  assert.deepEqual(plain(res), { deleted_files: 2, remaining_files: 1, retained_files: 1 });
+  assert.deepEqual(plain(res), { deleted_files: 2, remaining_files: 3, retained_files: 3 });
   assert.deepEqual(plain(removedBatches), [[
     'LEV-0005/LEV-0005-ATT-1.jpg',
-    'discipline/USER-010/2026-05-15_old_warn.pdf'
+    'discipline/USER-010/2026-03-20_old_warn.pdf'
   ]]);
   assert.deepEqual(plain(clearedIds), ['d-old']);
 });

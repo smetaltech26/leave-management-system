@@ -360,7 +360,7 @@ export default function DisciplineManagementPage({
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/50 text-xs uppercase tracking-wider text-[var(--text-muted)] border-b border-slate-200 dark:border-[var(--card-border)]">
                 <th className="p-4 font-bold">UID</th>
-                <th className="p-4 font-bold">พนักงาน</th>
+                <th className="py-4 pr-4 pl-[84px] font-bold">พนักงาน</th>
                 <th className="p-4 font-bold text-center">รหัสพนักงาน</th>
                 <th className="p-4 font-bold">หน่วยงาน / ฝ่าย</th>
                 <th className="p-4 font-bold text-center">มาสาย / ขาดงาน / ใบเตือน / พักงาน</th>
@@ -377,9 +377,9 @@ export default function DisciplineManagementPage({
                       <img
                         src={user.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.fullname)}&background=random`}
                         alt={user.fullname}
-                        width="48"
-                        height="48"
-                        className="w-12 h-12 rounded-xl object-cover shrink-0 border border-slate-100 dark:border-slate-800"
+                        width="56"
+                        height="56"
+                        className="w-14 h-14 rounded-xl object-cover shrink-0 border border-slate-100 dark:border-slate-800"
                         onError={(e) => {
                           e.currentTarget.onerror = null;
                           e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.fullname)}&background=random`;
@@ -489,9 +489,9 @@ export default function DisciplineManagementPage({
                 <img
                   src={user.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.fullname)}&background=random`}
                   alt={user.fullname}
-                  width="48"
-                  height="48"
-                  className="w-12 h-12 rounded-xl object-cover shrink-0 border border-slate-100 dark:border-slate-800"
+                  width="56"
+                  height="56"
+                  className="w-14 h-14 rounded-xl object-cover shrink-0 border border-slate-100 dark:border-slate-800"
                   onError={(e) => {
                     e.currentTarget.onerror = null;
                     e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.fullname)}&background=random`;

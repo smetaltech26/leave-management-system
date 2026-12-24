@@ -311,3 +311,42 @@ test('retained Nov-Dec requests are excluded from next-year quota and quotas res
   assert.equal(activePolicies.length, 1);
   assert.equal(activePolicies[0].id, 'p27');
 });
+
+test('isRequestInCurrentHomeHistory shows only active-year non-archived requests for the current user', async () => {
+  const utils = await loadEsm('src/lib/leaveTypeUtils.js');
+
+  const archived2026 = {
+    id: '2026-LEV-0250',
+    user_id: 'USER-010',
+    date_start: '2026-04-10',
+    exclude_from_quota: true
+  };
+  const active2026 = {
+    id: 'LEV-0800',
+    user_id: 'USER-010',
+    date_start: '2026-12-20',
+    exclude_from_quota: false
+  };
+  const active2027 = {
+    id: 'LEV-0001',
+    user_id: 'USER-010',
+    date_start: '2027-01-05',
+    exclude_from_quota: false
+  };
+  const otherUser2027 = {
+    id: 'LEV-0002',
+    user_id: 'USER-999',
+    date_start: '2027-01-06',
+    exclude_from_quota: false
+  };
+
+  // In quota year 2027: only active2027 appears on Home Dashboard recent history
+  assert.equal(utils.isRequestInCurrentHomeHistory(archived2026, 'USER-010', 2027), false);
+  assert.equal(utils.isRequestInCurrentHomeHistory(active2026, 'USER-010', 2027), false);
+  assert.equal(utils.isRequestInCurrentHomeHistory(active2027, 'USER-010', 2027), true);
+  assert.equal(utils.isRequestInCurrentHomeHistory(otherUser2027, 'USER-010', 2027), false);
+
+  // In quota year 2026: active2026 appears, archived excluded
+  assert.equal(utils.isRequestInCurrentHomeHistory(archived2026, 'USER-010', 2026), false);
+  assert.equal(utils.isRequestInCurrentHomeHistory(active2026, 'USER-010', 2026), true);
+});

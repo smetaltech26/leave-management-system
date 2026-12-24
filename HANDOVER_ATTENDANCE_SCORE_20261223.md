@@ -1,17 +1,17 @@
-# ใบส่งต่องาน: ระบบคะแนนขาด ลา มาสาย และใบเตือน + เมนูบันทึก & รายงาน — 23 ธันวาคม 2026
+# ใบส่งต่องาน: ระบบคะแนนขาด ลา มาสาย และใบเตือน + เมนูบันทึก & รายงาน — 23–24 ธันวาคม 2026
 
 > **โปรเจกต์:** Leave Management System (LMS — `smetaltech26/leave-management-system`)  
 > **จัดทำโดย:** แอ๊น (Antigravity AI Assistant) ร่วมกับ พี่ต้น (P'Ton)  
-> **สถานะ:** **บันทึกโค้ดลง Git Local แล้ว / ติดตั้ง SQL Migrations ครบ 5 ไฟล์บน Supabase แล้ว / ยังไม่ได้ Push และยังไม่ได้ Deploy GitHub Pages**
+> **สถานะ:** **บันทึกโค้ดลง Git Local แล้ว / ติดตั้ง SQL Migrations ครบ 7 ไฟล์บน Supabase แล้ว / ยังไม่ได้ Push และยังไม่ได้ Deploy GitHub Pages**
 
 ---
 
 ## 1. สภาพแวดล้อม & สถานะล่าสุด
 
-- **Local Branch:** `main` (Commits: `952880e`, `a5fda72`, `dda909d` — **ยังไม่ push ขึ้น `origin/main` และยังไม่รัน `npm run deploy`**)
+- **Local Branch:** `main` (Commits ก่อนหน้า: `952880e`, `a5fda72`, `dda909d`, `af3364a` + Commit อัปเดตวันที่ 24 ธ.ค. 2026 — **ยังไม่ push ขึ้น `origin/main` และยังไม่รัน `npm run deploy`**)
 - **Supabase Project:** `jkndpfqefprfrnftqqxs`
-- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-BZDacfI8.js` (`4.69s`)
-- **Automated Tests ล่าสุด:** **38/38 passed**
+- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-Cb8iq7KU.js` (`3.78s`)
+- **Automated Tests ล่าสุด:** **42/42 passed**
 - **⚠️ ข้อควรจำก่อน Deploy Production:** ลบรายการทดสอบที่สร้างไว้ระหว่างลองบน `localhost` (เช่น รายการทดสอบของ `USER-002` ในตาราง `public.employee_discipline_records`) ออกก่อนใช้งานจริง
 
 ---
@@ -25,6 +25,8 @@
 | `supabase/migrations/20261223_discipline_attachments.sql` | เพิ่มคอลัมน์ `attachment_url TEXT NULL`, `attachment_name TEXT NULL` | ติดตั้งแล้ว + ยืนยันคอลัมน์แล้ว |
 | `supabase/migrations/20261223_discipline_report_permission.sql` | เปลี่ยนชื่อ `sidebarManu5` เป็น `รายงานการลา` และเพิ่ม `sidebarManu16` (`รายงานขาด มาสาย ใบเตือน`: `SuperAdmin`/`Admin` เปิดเริ่มต้น) | ติดตั้งแล้ว + ยืนยันข้อมูลแล้ว |
 | `supabase/migrations/20261223_discipline_day_period.sql` | เพิ่มคอลัมน์ `day_period TEXT NOT NULL DEFAULT 'Full' CHECK (day_period IN ('Full', 'Morning', 'Afternoon'))` รองรับขาดงานครึ่งวันเช้า/บ่าย | ติดตั้งแล้ว + ยืนยันคอลัมน์แล้ว |
+| `supabase/migrations/20261224_annual_reset_retain_from_mar21.sql` | อัปเดต `lms_reset_leave_requests_for_new_year` ให้แปลงปี พ.ศ. (>2400), ลบเฉพาะใบลาก่อน `21/03/(targetYear - 1)`, เก็บ/archive ตั้งแต่ `21/03` เป็นต้นไป และเติมปีนำหน้าใบลาล่วงหน้าปีก่อนเพื่อให้รีสตาร์ต `LEV-0001` ได้ | ติดตั้งแล้ว + จำลอง Rollback บนข้อมูลจริงผ่านครบ |
+| `supabase/migrations/20261224_annual_leave_report_permission.sql` | เพิ่มสิทธิ์เมนู `sidebarManu17` (`รายงานพักร้อนคงเหลือ`: `SuperAdmin: true`, อื่นๆ `false`) | ติดตั้งแล้ว + ยืนยันแถวแล้ว |
 
 ---
 
@@ -73,6 +75,13 @@
 - **ขยายรูปโปรไฟล์ & Modal รายละเอียดในรายงานขาด มาสาย ใบเตือน (`a5fda72`):** ขยายกรอบเป็น `max-w-2xl rounded-[2rem]` รูปแบบ 2 คอลัมน์เหมือน `LeaveDetailsModal.jsx`, รูปโปรไฟล์วงกลมใหญ่ (`w-24 h-24 sm:w-28 sm:h-28`) และแสดงรูปตัวอย่างเอกสารแนบขนาดใหญ่คลิกเปิดแท็บใหม่ได้
 - **ระบุช่วงเวลาเช้า/บ่ายสำหรับ `ขาดงาน 0.5 วัน` (`dda909d`):** รองรับทั้งรายการจากใบลาเดิม (เช่น `LEV-0740`) และรายการบันทึกใหม่ใน `DisciplineRecordModal` (ปุ่มเลือก `ทั้งวัน (1 วัน)` / `ครึ่งวันเช้า (0.5)` / `ครึ่งวันบ่าย (0.5)`) คำนวณหัก `-0.5 คะแนน` และแสดง `(เช้า)` / `(บ่าย)` ครบทุกหน้าและใน Excel Export
 
+### 3.6 การปรับปรุงเพิ่มเติมวันที่ 24 ธ.ค. 2026
+- **UI & Typography Polish:** ขยาย Sidebar Desktop (`hover:w-72`, `text-[15px]`) ไม่ให้ชื่อเมนู `รายงานขาด มาสาย ใบเตือน` ถูกตัด, ขยายรูปโปรไฟล์ (`DisciplineManagementPage`: `w-14 h-14`, `ReportPage` & `DisciplineReportPage`: `w-16 h-16`), และขยายขนาดตัวอักษรทั้งตาราง/การ์ด `DisciplineReportPage` และ Modal ประวัติใน `AttendanceScoreSection`
+- **Dashboard คะแนน 2 รอบ (Dual Compact Hero Cards + Expandable Detail):** เพิ่มรอบประเมินปรับเงินเดือน (`21/03/YYYY - 20/03/(YYYY+1)` — Indigo) คู่กับรอบโบนัส (`21/11/YYYY - 20/11/(YYYY+1)` — Amber/Gold) ในแถวเดียวกันแบบการ์ดคู่ซ้าย-ขวา แสดงเฉพาะหมวดที่ถูกหักจริง (Smart Summary Pills) + ปุ่มกดกางดูครบ 8 หมวดแยกอิสระ
+- **Danger Zone Unified `21/03` Cutoff:** ทั้งปุ่มที่ 1 (DB reset) และปุ่มที่ 2 (Storage purge) ใช้เกณฑ์ลบ `<= 20/03/(targetYear - 1)` และเก็บ `>= 21/03/(targetYear - 1)` พร้อมแปลงปี พ.ศ. (`LEV-0838`: `2569-10-12` → `2026-LEV-0838`) และเติมปีนำหน้าใบลาล่วงหน้า (`LEV-1056`: `2027-01-06` → `2026-LEV-1056`, คง `exclude_from_quota = false`) — จำลองทดสอบ Rollback บน DB จริงผ่านครบ (ลบ 220, เก็บปีก่อน 798, `next_request_id = LEV-0001`, ข้อมูลจริง 1,019 แถวไม่ถูกแตะ)
+- **Home History vs Report & Calendar:** หน้าแรกแสดงเฉพาะปีโควตาปัจจุบัน (`isRequestInCurrentHomeHistory`), ส่วน `ReportPage` (Export ได้ตั้งแต่ `21/03` จนกว่าจะกดลบ) และ `LeaveCalendar` แสดงข้อมูลทั้งหมดที่ยังไม่ถูกลบ
+- **เมนูใหม่ SuperAdmin `รายงานพักร้อนคงเหลือ` (`sidebarManu17`):** ดึงเฉพาะพนักงานที่เหลือวันพักร้อน (`max_days > 0 && remainingDays > 0`), กรองปี/หน่วยงาน/แผนก/ค้นหา/เรียงลำดับ, รูป `64×64` Desktop/Mobile และ Export Excel 2 ชีตจัดกึ่งกลางทุกเซลล์
+
 ---
 
 ## 4. รายการไฟล์ที่สร้างและแก้ไข
@@ -80,8 +89,10 @@
 - **ใหม่:**
   - `src/lib/attendanceScoreUtils.js`
   - `src/lib/disciplineReportExport.js`
+  - `src/lib/annualLeaveReportExport.js`
   - `src/components/AttendanceScoreSection.jsx`
   - `src/components/DisciplineReportPage.jsx`
+  - `src/components/AnnualLeaveReportPage.jsx`
   - `src/components/admin/DisciplineManagementPage.jsx`
   - `src/components/admin/DisciplineRecordModal.jsx`
   - `supabase/migrations/20261223_attendance_discipline_records.sql`
@@ -89,12 +100,15 @@
   - `supabase/migrations/20261223_discipline_attachments.sql`
   - `supabase/migrations/20261223_discipline_report_permission.sql`
   - `supabase/migrations/20261223_discipline_day_period.sql`
+  - `supabase/migrations/20261224_annual_reset_retain_from_mar21.sql`
+  - `supabase/migrations/20261224_annual_leave_report_permission.sql`
   - `tests/attendance-score.test.cjs`
+  - `tests/annual-leave-report.test.cjs`
   - `HANDOVER_ATTENDANCE_SCORE_20261223.md`
 - **แก้ไข:**
   - `src/App.jsx`, `src/components/HomeDashboard.jsx`, `src/components/Sidebar.jsx`, `src/components/SettingsPage.jsx`, `src/components/ReportPage.jsx`
-  - `src/lib/reportExport.js`, `src/lib/permissions.json`, `src/services/supabaseApi.js`
-  - `supabase_schema.sql`, `tests/annual-reset.test.cjs`, `SYSTEM_CHANGELOG.md`
+  - `src/lib/reportExport.js`, `src/lib/leaveTypeUtils.js`, `src/lib/permissions.json`, `src/services/supabaseApi.js`
+  - `supabase_schema.sql`, `tests/annual-reset.test.cjs`, `tests/sick-leave-and-user-quota.test.cjs`, `SYSTEM_CHANGELOG.md`
 
 ---
 

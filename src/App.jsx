@@ -10,6 +10,7 @@ import UsersPage from './components/UsersPage';
 import SettingsPage from './components/SettingsPage';
 import ReportPage from './components/ReportPage';
 import DisciplineReportPage from './components/DisciplineReportPage';
+import AnnualLeaveReportPage from './components/AnnualLeaveReportPage';
 import PermissionsPage from './components/admin/PermissionsPage';
 import DisciplineManagementPage from './components/admin/DisciplineManagementPage';
 
@@ -741,6 +742,17 @@ export default function App() {
               holidays={holidays}
               disciplineRecords={disciplineRecords}
               setDisciplineRecords={setDisciplineRecords}
+            />
+          )}
+
+          {activeTab === 'annual-leave-report' && (
+            <AnnualLeaveReportPage
+              currentUser={currentUser}
+              users={users}
+              userPolicies={userPolicies}
+              requests={requests}
+              agencies={agencies}
+              departments={departments}
             />
           )}
 

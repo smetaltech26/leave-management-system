@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Database,
@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Trash2,
   HardDrive,
+  Download,
   ShieldAlert,
   X,
   CheckCircle2,
@@ -16,6 +17,7 @@ import { useModal } from '../contexts/ModalContext';
 import * as api from '../services/supabaseApi';
 import { normalizeIsoDate, formatCycleDateDMY } from '../lib/attendanceScoreUtils';
 import { formatBytesReadable, buildSupabaseUsageViewModel } from '../lib/supabaseUsageUtils';
+import { downloadAllAttachmentsAsZip } from '../lib/attachmentBackup';
 import HolidayManagement from './admin/HolidayManagement';
 import AgencyManagement from './admin/AgencyManagement';
 import DepartmentManagement from './admin/DepartmentManagement';
@@ -60,6 +62,17 @@ export default function SettingsPage({
   const [isStorageModalOpen, setIsStorageModalOpen] = useState(false);
   const [storageInput, setStorageInput] = useState('');
   const [isPurgingStorage, setIsPurgingStorage] = useState(false);
+
+  // Danger Zone: Full Attachments ZIP Backup state
+  const [isDownloadingZip, setIsDownloadingZip] = useState(false);
+  const [zipProgress, setZipProgress] = useState(null);
+  const zipAbortRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      zipAbortRef.current?.abort();
+    };
+  }, []);
 
   const requestStats = useMemo(() => {
     const safeRequests = Array.isArray(requests) ? requests : [];
@@ -185,6 +198,68 @@ export default function SettingsPage({
       });
     } finally {
       setIsResettingDb(false);
+    }
+  };
+
+  const handleDownloadAllAttachmentsZip = async () => {
+    if (!isSuperAdmin || !isConfigured || isDownloadingZip || isPurgingStorage) return;
+
+    const controller = new AbortController();
+    zipAbortRef.current = controller;
+    setIsDownloadingZip(true);
+    setZipProgress({
+      stage: 'preparing',
+      completed: 0,
+      total: storageSummary?.total_files || 0,
+      failed: 0,
+      downloadedBytes: 0,
+      currentPath: ''
+    });
+
+    try {
+      const result = await downloadAllAttachmentsAsZip({
+        requests,
+        users,
+        onProgress: setZipProgress,
+        signal: controller.signal
+      });
+
+      const objectUrl = URL.createObjectURL(result.blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = result.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
+
+      const failedNote =
+        result.failedFiles > 0
+          ? `\n• ดาวน์โหลดไม่สำเร็จ: ${result.failedFiles.toLocaleString()} ไฟล์ (ดูรายชื่อได้ในไฟล์ 00_สารบัญเอกสารแนบ.csv ภายใน ZIP)`
+          : '';
+
+      await showAlert(
+        `ดาวน์โหลดไฟล์สำรองเอกสารแนบเรียบร้อยแล้ว\n\n` +
+          `• ชื่อไฟล์: ${result.fileName}\n` +
+          `• สำเร็จ: ${result.succeededFiles.toLocaleString()} / ${result.totalFiles.toLocaleString()} ไฟล์\n` +
+          `• ขนาดรวม: ${formatBytesReadable(result.totalBytes)}${failedNote}\n\n` +
+          `ภายใน ZIP แยกโฟลเดอร์เป็น 01_เอกสารที่ผูกกับใบลา-ใบเตือน และ 02_ไฟล์เก่าพร้อมลบ พร้อมสารบัญ CSV`,
+        {
+          type: result.failedFiles > 0 ? 'warning' : 'success',
+          title: 'สำรองเอกสารทั้งหมดสำเร็จ'
+        }
+      );
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      console.error('Download attachments ZIP error:', err);
+      await showAlert(err?.message || 'ไม่สามารถดาวน์โหลดไฟล์เอกสารแนบทั้งหมดได้', {
+        type: 'error',
+        title: 'ดาวน์โหลดไม่สำเร็จ'
+      });
+    } finally {
+      zipAbortRef.current = null;
+      setIsDownloadingZip(false);
+      setZipProgress(null);
     }
   };
 
@@ -664,6 +739,60 @@ export default function SettingsPage({
                       <p className="text-[11px] text-red-600 dark:text-red-400">{storageCountError}</p>
                     )}
 
+                    {isDownloadingZip && zipProgress && (
+                      <div className="rounded-xl p-3 bg-blue-50/90 dark:bg-blue-950/35 border border-blue-200 dark:border-blue-800/50 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2 font-bold text-blue-800 dark:text-blue-200">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none shrink-0" aria-hidden="true" />
+                            <span className="tabular-nums">
+                              {zipProgress.stage === 'zipping'
+                                ? `กำลังรวมไฟล์เป็น .zip... (${zipProgress.completed.toLocaleString()} ไฟล์)`
+                                : zipProgress.stage === 'preparing'
+                                  ? 'กำลังเตรียมรายชื่อไฟล์เอกสารแนบ...'
+                                  : `กำลังดาวน์โหลดเอกสารแนบ ${zipProgress.completed.toLocaleString()} / ${zipProgress.total.toLocaleString()} ไฟล์ (${formatBytesReadable(zipProgress.downloadedBytes)})`}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => zipAbortRef.current?.abort()}
+                            className="px-2.5 py-1 min-h-[30px] rounded-lg border border-blue-300 dark:border-blue-700 bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 text-[11px] font-bold hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors cursor-pointer"
+                          >
+                            ยกเลิก
+                          </button>
+                        </div>
+
+                        <div
+                          role="progressbar"
+                          aria-valuenow={
+                            zipProgress.total > 0
+                              ? Math.round((zipProgress.completed / zipProgress.total) * 100)
+                              : 0
+                          }
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label="ความคืบหน้าการดาวน์โหลดเอกสารแนบทั้งหมด"
+                          className="w-full h-2 rounded-full bg-blue-200/70 dark:bg-blue-900/60 overflow-hidden"
+                        >
+                          <div
+                            className="h-full rounded-full bg-blue-600 dark:bg-blue-400 transition-[width] duration-200 motion-reduce:transition-none"
+                            style={{
+                              width: `${
+                                zipProgress.total > 0
+                                  ? Math.min(100, (zipProgress.completed / zipProgress.total) * 100)
+                                  : 0
+                              }%`
+                            }}
+                          />
+                        </div>
+
+                        {zipProgress.failed > 0 && (
+                          <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
+                            ไม่สำเร็จชั่วคราว {zipProgress.failed.toLocaleString()} ไฟล์ (ระบบจะบันทึกรายชื่อไว้ในสารบัญ CSV)
+                          </p>
+                        )}
+                      </div>
+                    )}
+
                     <div className="flex items-start gap-2 pt-1 text-[11px] text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>
@@ -672,17 +801,46 @@ export default function SettingsPage({
                     </div>
                   </div>
 
-                  <div className="shrink-0 flex items-center lg:pt-1">
+                  <div className="shrink-0 flex flex-col sm:flex-row lg:flex-col gap-2.5 lg:pt-1">
                     <button
                       type="button"
-                      disabled={!isConfigured || isPurgingStorage || (storageSummary !== null && storageSummary.orphan_files === 0)}
+                      disabled={
+                        !isConfigured ||
+                        isDownloadingZip ||
+                        isPurgingStorage ||
+                        (storageSummary !== null && storageSummary.total_files === 0)
+                      }
+                      onClick={handleDownloadAllAttachmentsZip}
+                      className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                    >
+                      {isDownloadingZip ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                          <span>กำลังสร้างไฟล์ ZIP...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download className="w-4 h-4" aria-hidden="true" />
+                          <span>ดาวน์โหลดเอกสารทั้งหมด (.zip)</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={
+                        !isConfigured ||
+                        isPurgingStorage ||
+                        isDownloadingZip ||
+                        (storageSummary !== null && storageSummary.orphan_files === 0)
+                      }
                       onClick={() => {
                         setStorageInput('');
                         setIsStorageModalOpen(true);
                       }}
-                      className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                      className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 cursor-pointer"
                     >
-                      <HardDrive className="w-4 h-4" />
+                      <HardDrive className="w-4 h-4" aria-hidden="true" />
                       <span>ลบไฟล์เก่าใน Storage Bucket</span>
                     </button>
                   </div>

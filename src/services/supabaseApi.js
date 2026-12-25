@@ -835,8 +835,27 @@ export const getAttachmentStorageSummary = async (now = new Date()) => {
     total_files: allPaths.length,
     retained_files: retainedCount,
     orphan_files: orphanPaths.length,
-    orphan_paths: orphanPaths
+    orphan_paths: orphanPaths,
+    all_paths: allPaths
   };
+};
+
+export const fetchAttachmentBackupContext = async (now = new Date()) => {
+  const [allPaths, retainedSet, disciplineRows] = await Promise.all([
+    listAllAttachmentStorageFiles(),
+    listRetainedAttachmentStoragePaths(now),
+    fetchDisciplineAttachmentRows()
+  ]);
+  return { allPaths, retainedSet, disciplineRows };
+};
+
+export const downloadAttachmentFileBlob = async (storagePath) => {
+  const { data, error } = await supabase.storage
+    .from(ATTACHMENTS_BUCKET)
+    .download(storagePath);
+  if (error) throw error;
+  if (!data) throw new Error(`ไม่พบข้อมูลไฟล์ ${storagePath}`);
+  return data;
 };
 
 export const purgeAttachmentStorageBucket = async (confirmationText, now = new Date()) => {

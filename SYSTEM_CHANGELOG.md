@@ -1,7 +1,7 @@
 # 📘 ระบบลางานออนไลน์ (Leave Management System - S Metal Tech)
 ## 📝 เอกสารประวัติการพัฒนา สถาปัตยกรรมระบบ และบันทึกการแก้ไข (System Changelog & Architecture)
 
-> **บันทึกข้อมูลล่าสุดเมื่อ:** 24 ธันวาคม 2026 (เพิ่มรอบประเมินปรับเงินเดือน `21/03-20/03` คู่กับโบนัส `21/11-20/11`, รีดีไซน์ Dashboard คะแนนเป็น Dual Compact Hero Cards + Expandable Detail, ปรับ Danger Zone ปุ่ม 1 & 2 ให้เก็บข้อมูลตั้งแต่ `21/03`, กรองประวัติหน้าแรกเฉพาะปีปัจจุบัน, เพิ่มเมนู SuperAdmin `รายงานพักร้อนคงเหลือ` + Export Excel จัดกึ่งกลาง + ล็อกแสดงเฉพาะปีโควตาปัจจุบัน, เพิ่มปุ่มเปิด/ปิดการแสดงผล Dashboard คะแนน 2 บล็อกใน `สิทธิการใช้งาน` (`dashboardScoreSalary`, `dashboardScoreBonus`), แสดงโควต้าพื้นที่ Supabase Free Plan (DB/Storage) ในหน้าตั้งค่าระบบ และขยายรูป/ตัวอักษรอ่านง่ายขึ้น — **Deploy Production แล้ว 24 ธ.ค. 2026**)<br>
+> **บันทึกข้อมูลล่าสุดเมื่อ:** 25 ธันวาคม 2026 (เพิ่มปุ่มดาวน์โหลดเอกสารแนบทั้งหมดเป็นไฟล์ `.zip` พร้อมสารบัญ CSV ใน Danger Zone ข้อ 2 — **Deploy Production แล้ว 25 ธ.ค. 2026**)<br>
 > **จัดทำโดย:** แอ๊น (Antigravity AI Assistant) ร่วมกับ พี่ต้น (P'Ton)  
 > **สำหรับ:** พี่ต้น, น้องจ๊ะ (Codex), น้องแอ๊น (Antigravity) และทีมพัฒนาในอนาคต<br>
 > **อัปเดตบันทึกหน้า Login โดย:** จ๊ะ (Codex) วันที่ 9 พฤศจิกายน 2026<br>
@@ -386,6 +386,17 @@
 - **10. ผลการตรวจสอบ:**
   - Unit Tests (`supabase-usage`, `annual-leave-report`, `attendance-score`, `sick-leave-and-user-quota`, `report-delete`, `annual-reset`, `holiday-persistence`): **49/49 passed**
   - Production Build (`npm run build`): ผ่านเรียบร้อย (`dist/assets/index-m319BK5j.js`, `3.73s`)
+
+### 🔹 25 ธันวาคม 2026: ปุ่มดาวน์โหลดเอกสารแนบทั้งหมดเป็นไฟล์ ZIP ใน Danger Zone ข้อ 2 (Deploy Production แล้ว)
+
+- **สถานะ:** บันทึกไว้ใน Git `main`, **Push ขึ้น `origin/main` และ Deploy GitHub Pages เรียบร้อยแล้ว**
+- **รายละเอียด (`zipArchiveUtils.js`, `attachmentBackup.js`, `supabaseApi.js`, `SettingsPage.jsx`, `tests/zip-archive.test.cjs`):**
+  - เพิ่มตัวสร้างไฟล์ ZIP แบบ Zero-dependency (PKZIP `STORE` + CRC-32 + UTF-8 flag `0x0800`) รองรับชื่อไฟล์ไทยและแตกไฟล์บน Windows/macOS ได้ปกติ พร้อม `00_สารบัญเอกสารแนบ.csv` (UTF-8 BOM)
+  - ดาวน์โหลดไฟล์ทั้งหมดจาก Bucket `attachments` ขนานครั้งละ 4 ไฟล์ (Retry 1 ครั้ง + ปุ่มยกเลิกได้) แยกโฟลเดอร์ `01_เอกสารที่ผูกกับใบลา-ใบเตือน/` และ `02_ไฟล์เก่าพร้อมลบ/`
+  - เพิ่มปุ่ม **`ดาวน์โหลดเอกสารทั้งหมด (.zip)`** และแถบความคืบหน้าใน **Danger Zone ข้อ 2** พร้อมล็อกปุ่มลบชั่วคราวระหว่างกำลังดาวน์โหลด
+- **ผลการตรวจสอบ:**
+  - Unit Tests (รวมเคสแตกไฟล์จริงด้วย Windows `.NET ZipFile::ExtractToDirectory`): **53/53 passed**
+  - Production Build (`npm run build`): ผ่านเรียบร้อย (`dist/assets/index-BFYdXFBN.js`, `6.08s`)
 
 ## 🔮 4. แผนงานและพิมพ์เขียวการปรับปรุงในอนาคต (Future Roadmap & Notification Blueprint)
 

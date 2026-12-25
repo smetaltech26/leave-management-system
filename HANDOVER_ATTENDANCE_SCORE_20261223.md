@@ -1,17 +1,17 @@
-# ใบส่งต่องาน: ระบบคะแนนขาด ลา มาสาย และใบเตือน + เมนูบันทึก & รายงาน — 23–24 ธันวาคม 2026
+# ใบส่งต่องาน: ระบบคะแนนขาด ลา มาสาย และใบเตือน + เมนูบันทึก & รายงาน — 23–25 ธันวาคม 2026
 
 > **โปรเจกต์:** Leave Management System (LMS — `smetaltech26/leave-management-system`)  
 > **จัดทำโดย:** แอ๊น (Antigravity AI Assistant) ร่วมกับ พี่ต้น (P'Ton)  
-> **สถานะ:** **ติดตั้ง SQL Migrations ครบ 9 ไฟล์บน Supabase แล้ว / Push ขึ้น `origin/main` และ Deploy GitHub Pages เรียบร้อยแล้ว (24 ธ.ค. 2026)**
+> **สถานะ:** **ติดตั้ง SQL Migrations ครบ 9 ไฟล์บน Supabase แล้ว / Push ขึ้น `origin/main` และ Deploy GitHub Pages เรียบร้อยแล้ว (25 ธ.ค. 2026)**
 
 ---
 
 ## 1. สภาพแวดล้อม & สถานะล่าสุด
 
-- **Local Branch:** `main` (Commits: `952880e`, `a5fda72`, `dda909d`, `af3364a`, `a01ce8c`, `b918181`, `1732bde`, `ab7a496`, `a2e3cc8`, `ab5968c` — **Push ขึ้น `origin/main` และ Deploy GitHub Pages แล้ว**)
+- **Local Branch:** `main` (Commits: `952880e`, `a5fda72`, `dda909d`, `af3364a`, `a01ce8c`, `b918181`, `1732bde`, `ab7a496`, `a2e3cc8`, `ab5968c`, `f1f585c`, `f5d1dad` — **Push ขึ้น `origin/main` และ Deploy GitHub Pages แล้ว**)
 - **Supabase Project:** `jkndpfqefprfrnftqqxs`
-- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-m319BK5j.js` (`3.85s`)
-- **Automated Tests ล่าสุด:** **49/49 passed**
+- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-BFYdXFBN.js` (`4.93s`)
+- **Automated Tests ล่าสุด:** **53/53 passed**
 - **ข้อมูลทดสอบในฐานข้อมูล:** ตรวจแล้วว่าตาราง `public.employee_discipline_records` มี **0 แถว** (ไม่มีรายการทดสอบตกค้าง)
 
 ---
@@ -89,6 +89,13 @@
 - **แสดงโควต้าพื้นที่ Supabase Free Plan ในหน้า `ตั้งค่าระบบ → ฐานข้อมูล` (`a2e3cc8`):** เพิ่ม `20261224_supabase_usage_rpc.sql`, `supabaseUsageUtils.js`, `fetchSupabaseUsage()` และการ์ดคู่แสดงยอดใช้ไป / โควต้า (`500 MB` DB, `1 GB` Storage) / คงเหลือ / Progress Bar แยกยอด `attachments` กับ `avatars` พร้อมปุ่มรีเฟรชและอัปเดตอัตโนมัติหลังใช้งาน Danger Zone
 - **ล็อกหน้า `รายงานพักร้อนคงเหลือ` ให้แสดงเฉพาะปีโควตาปัจจุบัน (`ab5968c`):** เพิ่ม `getCurrentAnnualLeaveReportYear()`, เอา Dropdown เลือกปีเก่าออก และแสดงป้าย `ปี YYYY` แบบอ่านอย่างเดียวข้างหัวข้อ เพื่อไม่ให้สับสนกับข้อมูลปีเก่าที่ถูกลบบางส่วนหลังรีเซ็ตขึ้นปีใหม่
 
+### 3.7 การปรับปรุงเพิ่มเติมวันที่ 25 ธ.ค. 2026
+- **ปุ่ม `ดาวน์โหลดเอกสารทั้งหมด (.zip)` ใน Danger Zone ข้อ 2 (`f5d1dad`):** (`zipArchiveUtils.js`, `attachmentBackup.js`, `supabaseApi.js`, `SettingsPage.jsx`, `tests/zip-archive.test.cjs`)
+  - สร้างไฟล์ `.zip` ด้วย Zero-dependency PKZIP `STORE` (Method `0`) + CRC-32 + UTF-8 flag `0x0800` รองรับชื่อไฟล์ภาษาไทยและแตกไฟล์บน Windows/macOS ได้ปกติ
+  - ดาวน์โหลดขนานครั้งละ 4 ไฟล์ พร้อม Retry 1 ครั้ง, แถบความคืบหน้า, ปุ่มยกเลิก และล็อกปุ่มลบชั่วคราวระหว่างกำลังดาวน์โหลด
+  - แยกโฟลเดอร์ภายใน `LMS_attachments_backup_YYYY-MM-DD.zip` เป็น `01_เอกสารที่ผูกกับใบลา-ใบเตือน/` และ `02_ไฟล์เก่าพร้อมลบ/` พร้อม `00_สารบัญเอกสารแนบ.csv` (UTF-8 BOM)
+  - ผ่านการทดสอบแตกไฟล์จริงด้วย Windows `.NET ZipFile::ExtractToDirectory`
+
 ---
 
 ## 4. รายการไฟล์ที่สร้างและแก้ไข
@@ -98,6 +105,8 @@
   - `src/lib/disciplineReportExport.js`
   - `src/lib/annualLeaveReportExport.js`
   - `src/lib/supabaseUsageUtils.js`
+  - `src/lib/zipArchiveUtils.js`
+  - `src/lib/attachmentBackup.js`
   - `src/components/AttendanceScoreSection.jsx`
   - `src/components/DisciplineReportPage.jsx`
   - `src/components/AnnualLeaveReportPage.jsx`
@@ -115,6 +124,7 @@
   - `tests/attendance-score.test.cjs`
   - `tests/annual-leave-report.test.cjs`
   - `tests/supabase-usage.test.cjs`
+  - `tests/zip-archive.test.cjs`
   - `HANDOVER_ATTENDANCE_SCORE_20261223.md`
 - **แก้ไข:**
   - `src/App.jsx`, `src/components/HomeDashboard.jsx`, `src/components/Sidebar.jsx`, `src/components/SettingsPage.jsx`, `src/components/ReportPage.jsx`, `src/components/admin/PermissionsPage.jsx`
@@ -126,5 +136,5 @@
 ## 5. สถานะการ Deploy
 
 1. ตรวจแล้วว่า `employee_discipline_records` มี **0 แถว** (ไม่มีรายการทดสอบตกค้าง)
-2. ผ่านการตรวจสอบ Regression เทียบ `origin/main`, Unit Tests **49/49 passed** และ `npm run build` สำเร็จ (`dist/assets/index-m319BK5j.js`)
-3. Push `main` ขึ้น `origin/main` และ Deploy ขึ้น GitHub Pages (`https://smetaltech26.github.io/leave-management-system/`) เรียบร้อยแล้วถึง Commit `ab5968c` เมื่อ 24 ธ.ค. 2026
+2. ผ่านการตรวจสอบ Regression เทียบ `origin/main`, Unit Tests **53/53 passed** และ `npm run build` สำเร็จ (`dist/assets/index-BFYdXFBN.js`)
+3. Push `main` ขึ้น `origin/main` และ Deploy ขึ้น GitHub Pages (`https://smetaltech26.github.io/leave-management-system/`) เรียบร้อยแล้วถึง Commit `f5d1dad` เมื่อ 25 ธ.ค. 2026

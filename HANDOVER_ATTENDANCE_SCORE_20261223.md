@@ -1,17 +1,17 @@
-# ใบส่งต่องาน: ระบบคะแนนขาด ลา มาสาย และใบเตือน + เมนูบันทึก & รายงาน — 23–25 ธันวาคม 2026
+# ใบส่งต่องาน: ระบบคะแนนขาด ลา มาสาย และใบเตือน + เมนูบันทึก & รายงาน — 23 ธ.ค. 2026 – 1 ม.ค. 2027
 
 > **โปรเจกต์:** Leave Management System (LMS — `smetaltech26/leave-management-system`)  
 > **จัดทำโดย:** แอ๊น (Antigravity AI Assistant) ร่วมกับ พี่ต้น (P'Ton)  
-> **สถานะ:** **ติดตั้ง SQL Migrations ครบ 9 ไฟล์บน Supabase แล้ว / Push ขึ้น `origin/main` และ Deploy GitHub Pages เรียบร้อยแล้ว (25 ธ.ค. 2026)**
+> **สถานะ:** **ติดตั้ง SQL Migrations ครบ 10 ไฟล์บน Supabase แล้ว / Push ขึ้น `origin/main` และ Deploy GitHub Pages เรียบร้อยแล้ว (1 ม.ค. 2027)**
 
 ---
 
 ## 1. สภาพแวดล้อม & สถานะล่าสุด
 
-- **Local Branch:** `main` (Commits: `952880e`, `a5fda72`, `dda909d`, `af3364a`, `a01ce8c`, `b918181`, `1732bde`, `ab7a496`, `a2e3cc8`, `ab5968c`, `f1f585c`, `f5d1dad` — **Push ขึ้น `origin/main` และ Deploy GitHub Pages แล้ว**)
+- **Local Branch:** `main` (Commits: `952880e`, `a5fda72`, `dda909d`, `af3364a`, `a01ce8c`, `b918181`, `1732bde`, `ab7a496`, `a2e3cc8`, `ab5968c`, `f1f585c`, `f5d1dad`, `506c1a3`, `64e096f`, `908003f` — **Push ขึ้น `origin/main` และ Deploy GitHub Pages แล้ว**)
 - **Supabase Project:** `jkndpfqefprfrnftqqxs`
-- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-BFYdXFBN.js` (`4.93s`)
-- **Automated Tests ล่าสุด:** **53/53 passed**
+- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-5K4714X-.js` (`4.31s`)
+- **Automated Tests ล่าสุด:** **54/54 passed**
 - **ข้อมูลทดสอบในฐานข้อมูล:** ตรวจแล้วว่าตาราง `public.employee_discipline_records` มี **0 แถว** (ไม่มีรายการทดสอบตกค้าง)
 
 ---
@@ -29,6 +29,7 @@
 | `supabase/migrations/20261224_annual_leave_report_permission.sql` | เพิ่มสิทธิ์เมนู `sidebarManu17` (`รายงานพักร้อนคงเหลือ`: `SuperAdmin: true`, อื่นๆ `false`) | ติดตั้งแล้ว + ยืนยันแถวแล้ว |
 | `supabase/migrations/20261224_dashboard_score_visibility.sql` | เพิ่มสิทธิ์เปิด/ปิดการแสดงผล Dashboard คะแนน 2 บล็อกหน้าแรก (`dashboardScoreSalary`, `dashboardScoreBonus`: เปิดเริ่มต้น `true` ทุก Role) | ติดตั้งแล้ว + ยืนยันแถวแล้ว |
 | `supabase/migrations/20261224_supabase_usage_rpc.sql` | เพิ่ม Read-only RPC `public.lms_get_supabase_usage()` ดึงขนาด DB & Storage (`attachments`/`avatars`) เฉพาะ `SuperAdmin`/`Admin` | ติดตั้งแล้ว + ทดสอบ RLS Matrix ผ่านครบ |
+| `supabase/migrations/20270101_restore_2026_holidays.sql` | กู้คืนวันหยุดบริษัทฯ ปี 2026 ครบ 36 วัน (`19 นักขัตฤกษ์` + `17 วันหยุดบริษัทฯ`) แบบ `ON CONFLICT (date) DO NOTHING` โดยไม่กระทบ 36 วันของปี 2027 | ติดตั้งแล้ว + ยืนยันยอด `2026: 36` / `2027: 36` แล้ว |
 
 ---
 
@@ -96,6 +97,13 @@
   - แยกโฟลเดอร์ภายใน `LMS_attachments_backup_YYYY-MM-DD.zip` เป็น `01_เอกสารที่ผูกกับใบลา-ใบเตือน/` และ `02_ไฟล์เก่าพร้อมลบ/` พร้อม `00_สารบัญเอกสารแนบ.csv` (UTF-8 BOM)
   - ผ่านการทดสอบแตกไฟล์จริงด้วย Windows `.NET ZipFile::ExtractToDirectory`
 
+### 3.8 การปรับปรุงเพิ่มเติมวันที่ 1 ม.ค. 2027
+- **ปรับแถบ “ไม่หักคะแนน” (`64e096f`, `AttendanceScoreSection.jsx`):** นำตัวเลข `X วัน` ออกจากแถบ `ไม่หักคะแนน: ลาพักร้อน · ลาคลอด · ลาบวช` เพื่อป้องกันพนักงานเข้าใจผิดว่าลาได้เท่านั้น
+- **กู้คืนวันหยุดปี `2026` ครบ 36 วัน + แยกปี & ล็อกวันหยุดปีเก่าอัตโนมัติ (`908003f`, `20270101_restore_2026_holidays.sql`, `HolidayManagement.jsx`, `holiday-persistence.test.cjs`):**
+  - กู้คืนวันหยุดปี `2026` จากโปสเตอร์ประกาศทางการครบ **36 วัน** (`19 นักขัตฤกษ์` + `17 วันหยุดบริษัทฯ`) โดยไม่กระทบวันหยุดปี `2027` (`36 วัน`) รวมทั้งหมด **`72 วัน`** ใน `public.holidays`
+  - เพิ่ม Dropdown เลือกปี (เปิดมาแสดงปีปัจจุบัน), ล็อกปีที่ผ่านมาแล้วอัตโนมัติ (`🔒` ปิดเพิ่ม/แก้ไข/ลบ พร้อมปุ่ม **`ปลดล็อกชั่วคราว`** / **`ล็อกกลับ`**) และปุ่ม **`คัดลอกวันหยุดจากปีก่อน`** สำหรับปีใหม่ที่ยังว่างอยู่
+  - อัปเดตชุดทดสอบ `tests/holiday-persistence.test.cjs` ให้ใช้ปีแบบไดนามิกและทดสอบการล็อก/ปลดล็อกปีเก่าครบถ้วน
+
 ---
 
 ## 4. รายการไฟล์ที่สร้างและแก้ไข
@@ -121,20 +129,21 @@
   - `supabase/migrations/20261224_annual_leave_report_permission.sql`
   - `supabase/migrations/20261224_dashboard_score_visibility.sql`
   - `supabase/migrations/20261224_supabase_usage_rpc.sql`
+  - `supabase/migrations/20270101_restore_2026_holidays.sql`
   - `tests/attendance-score.test.cjs`
   - `tests/annual-leave-report.test.cjs`
   - `tests/supabase-usage.test.cjs`
   - `tests/zip-archive.test.cjs`
   - `HANDOVER_ATTENDANCE_SCORE_20261223.md`
 - **แก้ไข:**
-  - `src/App.jsx`, `src/components/HomeDashboard.jsx`, `src/components/Sidebar.jsx`, `src/components/SettingsPage.jsx`, `src/components/ReportPage.jsx`, `src/components/admin/PermissionsPage.jsx`
+  - `src/App.jsx`, `src/components/HomeDashboard.jsx`, `src/components/Sidebar.jsx`, `src/components/SettingsPage.jsx`, `src/components/ReportPage.jsx`, `src/components/admin/PermissionsPage.jsx`, `src/components/admin/HolidayManagement.jsx`
   - `src/lib/reportExport.js`, `src/lib/leaveTypeUtils.js`, `src/lib/permissions.json`, `src/services/supabaseApi.js`
-  - `supabase_schema.sql`, `tests/annual-reset.test.cjs`, `tests/sick-leave-and-user-quota.test.cjs`, `SYSTEM_CHANGELOG.md`
+  - `supabase_schema.sql`, `tests/annual-reset.test.cjs`, `tests/sick-leave-and-user-quota.test.cjs`, `tests/holiday-persistence.test.cjs`, `SYSTEM_CHANGELOG.md`
 
 ---
 
 ## 5. สถานะการ Deploy
 
 1. ตรวจแล้วว่า `employee_discipline_records` มี **0 แถว** (ไม่มีรายการทดสอบตกค้าง)
-2. ผ่านการตรวจสอบ Regression เทียบ `origin/main`, Unit Tests **53/53 passed** และ `npm run build` สำเร็จ (`dist/assets/index-BFYdXFBN.js`)
-3. Push `main` ขึ้น `origin/main` และ Deploy ขึ้น GitHub Pages (`https://smetaltech26.github.io/leave-management-system/`) เรียบร้อยแล้วถึง Commit `f5d1dad` เมื่อ 25 ธ.ค. 2026
+2. ผ่านการตรวจสอบ Regression เทียบ `origin/main`, Unit Tests **54/54 passed** และ `npm run build` สำเร็จ (`dist/assets/index-5K4714X-.js`)
+3. Push `main` ขึ้น `origin/main` และ Deploy ขึ้น GitHub Pages (`https://smetaltech26.github.io/leave-management-system/`) เรียบร้อยแล้วถึง Commit `908003f` เมื่อ 1 ม.ค. 2027

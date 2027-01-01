@@ -252,7 +252,7 @@ export default function AttendanceScoreSection({
           const theme = CARD_THEMES[card.key];
           const HeaderIcon = theme.icon;
           const { scoreData, breakdownItems, historyBadgeCount } = card;
-          const { exemptLeaves, tone } = scoreData;
+          const { tone } = scoreData;
           const progressFraction = Math.max(0, Math.min(1, scoreData.finalScore / scoreData.maxScore));
           const strokeDashoffset = SCORE_RING_CIRCUMFERENCE * (1 - progressFraction);
           const deductedItems = breakdownItems.filter((item) => item.deduction > 0);
@@ -438,22 +438,16 @@ export default function AttendanceScoreSection({
                     </div>
 
                     {/* Non-deducted Leaves Bar */}
-                    <div className="rounded-xl px-3.5 py-2 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-[var(--card-border)] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
+                    <div className="rounded-xl px-3.5 py-2 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-[var(--card-border)] flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text-muted)]">
                       <span className="font-bold text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-1">
                         <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         ไม่หักคะแนน:
                       </span>
-                      <span className="tabular-nums">
-                        ลาพักร้อน <strong className="text-[var(--text-main)]">{formatScoreNumber(exemptLeaves.annualDays)}</strong> วัน
-                      </span>
-                      <span aria-hidden="true">•</span>
-                      <span className="tabular-nums">
-                        ลาคลอด <strong className="text-[var(--text-main)]">{formatScoreNumber(exemptLeaves.maternityDays)}</strong> วัน
-                      </span>
-                      <span aria-hidden="true">•</span>
-                      <span className="tabular-nums">
-                        ลาบวช <strong className="text-[var(--text-main)]">{formatScoreNumber(exemptLeaves.ordainDays)}</strong> วัน
-                      </span>
+                      <span className="font-semibold text-[var(--text-main)]">ลาพักร้อน</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-[var(--text-main)]">ลาคลอด</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-[var(--text-main)]">ลาบวช</span>
                     </div>
                   </div>
                 )}

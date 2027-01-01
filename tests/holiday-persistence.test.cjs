@@ -73,6 +73,10 @@ function databaseFixture() {
   return { api, calls, control };
 }
 
+const CURRENT_YEAR = new Date().getFullYear();
+const NEXT_YEAR = CURRENT_YEAR + 1;
+const PAST_YEAR = CURRENT_YEAR - 1;
+
 function mountHolidayPage(api, initialRows = [], confirm = async () => true) {
   let cursor = 0;
   const hooks = [];
@@ -113,7 +117,8 @@ function mountHolidayPage(api, initialRows = [], confirm = async () => true) {
       assert.ok(result, 'Expected UI element to exist');
       return result;
     },
-    add() { page.find(n => n.type === 'button' && n.props.children.includes('เพิ่มวันหยุดใหม่')).props.onClick(); },
+    add() { page.find(n => n.type === 'button' && JSON.stringify(n.props.children).includes('เพิ่มวันหยุดใหม่')).props.onClick(); },
+    selectYear(year) { page.find(n => n.type === 'select' && n.props['aria-label'] === 'เลือกปีวันหยุด').props.onChange({ target: { value: String(year) } }); },
     edit(title) { page.find(n => n.props['aria-label'] === `แก้ไขวันหยุด ${title}`).props.onClick(); },
     remove(title) { return page.find(n => n.props['aria-label'] === `ลบวันหยุด ${title}`).props.onClick(); },
     fill(date, title) {
@@ -130,21 +135,48 @@ function mountHolidayPage(api, initialRows = [], confirm = async () => true) {
 test('create, edit across years, reload as another client, and delete persist through the API', async () => {
   const db = databaseFixture();
   const page = mountHolidayPage(db.api);
-  page.add(); page.fill('2026-10-01', '  วันหยุดทดสอบ  '); await page.save();
+  page.add(); page.fill(`${CURRENT_YEAR}-10-01`, '  วันหยุดทดสอบ  '); await page.save();
   assert.equal(page.isOpen(), false);
   assert.equal(page.rows()[0].title, 'วันหยุดทดสอบ');
-  assert.equal(page.rows()[0].year, 2026);
+  assert.equal(page.rows()[0].year, CURRENT_YEAR);
   assert.match(page.rows()[0].id, /^[a-f0-9-]{36}$/);
   assert.equal(db.calls[0].payload.id, undefined, 'Database owns ID generation');
   const storedId = page.rows()[0].id;
-  page.edit('วันหยุดทดสอบ'); page.fill('2027-01-02', 'วันหยุดใหม่'); await page.save();
+  page.edit('วันหยุดทดสอบ'); page.fill(`${NEXT_YEAR}-01-02`, 'วันหยุดใหม่'); await page.save();
   assert.equal(page.rows()[0].id, storedId);
-  assert.equal(page.rows()[0].year, 2027);
+  assert.equal(page.rows()[0].year, NEXT_YEAR);
   const otherClient = mountHolidayPage(db.api, await db.api.fetchAllHolidays());
-  assert.equal(otherClient.rows()[0].date, '2027-01-02');
+  assert.equal(otherClient.rows()[0].date, `${NEXT_YEAR}-01-02`);
+  otherClient.selectYear(NEXT_YEAR);
   await otherClient.remove('วันหยุดใหม่');
   assert.equal(otherClient.rows().length, 0);
   assert.equal((await db.api.fetchAllHolidays()).length, 0);
+});
+
+test('past year holidays are hidden from default view, locked by default, and support temporary unlock/re-lock', async () => {
+  const db = databaseFixture();
+  await db.api.createHoliday({ date: `${PAST_YEAR}-04-13`, title: 'สงกรานต์ปีเก่า' });
+  await db.api.createHoliday({ date: `${CURRENT_YEAR}-04-13`, title: 'สงกรานต์ปีนี้' });
+  const page = mountHolidayPage(db.api, await db.api.fetchAllHolidays());
+
+  // Default view shows current year only
+  assert.ok(page.render().some(n => n.type === 'td' && n.props.children.includes('สงกรานต์ปีนี้')));
+  assert.equal(page.render().some(n => n.type === 'td' && n.props.children.includes('สงกรานต์ปีเก่า')), false);
+
+  // Switch to past year -> locked by default (no edit/delete buttons)
+  page.selectYear(PAST_YEAR);
+  assert.ok(page.render().some(n => n.type === 'td' && n.props.children.includes('สงกรานต์ปีเก่า')));
+  assert.equal(page.render().some(n => n.props['aria-label'] === 'แก้ไขวันหยุด สงกรานต์ปีเก่า'), false);
+  assert.equal(page.render().some(n => n.props['aria-label'] === 'ลบวันหยุด สงกรานต์ปีเก่า'), false);
+
+  // Unlock temporarily -> edit/delete become visible
+  await page.find(n => n.props['aria-label'] === `ปลดล็อกวันหยุดปี ${PAST_YEAR}`).props.onClick();
+  assert.ok(page.render().some(n => n.props['aria-label'] === 'แก้ไขวันหยุด สงกรานต์ปีเก่า'));
+  assert.ok(page.render().some(n => n.props['aria-label'] === 'ลบวันหยุด สงกรานต์ปีเก่า'));
+
+  // Re-lock -> edit/delete disappear again
+  await page.find(n => n.props['aria-label'] === `ล็อกวันหยุดปี ${PAST_YEAR} กลับ`).props.onClick();
+  assert.equal(page.render().some(n => n.props['aria-label'] === 'แก้ไขวันหยุด สงกรานต์ปีเก่า'), false);
 });
 
 test('wait for database confirmation and block duplicate submit, edit, and close while saving', async () => {
@@ -152,7 +184,7 @@ test('wait for database confirmation and block duplicate submit, edit, and close
   let finish;
   db.control.release = new Promise(resolve => { finish = resolve; });
   const page = mountHolidayPage(db.api);
-  page.add(); page.fill('2026-10-01', 'รอผล');
+  page.add(); page.fill(`${CURRENT_YEAR}-10-01`, 'รอผล');
   const pending = page.save();
   await page.save();
   assert.equal(db.calls.length, 1);
@@ -168,9 +200,9 @@ test('wait for database confirmation and block duplicate submit, edit, and close
 
 test('duplicate date keeps the form open with an error and leaves the existing holiday unchanged', async () => {
   const db = databaseFixture();
-  await db.api.createHoliday({ date: '2026-10-01', title: 'เดิม' });
+  await db.api.createHoliday({ date: `${CURRENT_YEAR}-10-01`, title: 'เดิม' });
   const page = mountHolidayPage(db.api, await db.api.fetchAllHolidays());
-  page.add(); page.fill('2026-10-01', 'ซ้ำ'); await page.save();
+  page.add(); page.fill(`${CURRENT_YEAR}-10-01`, 'ซ้ำ'); await page.save();
   assert.equal(page.isOpen(), true);
   assert.match(page.alert(), /มีวันหยุดวันที่นี้อยู่แล้ว/);
   assert.equal(page.rows().length, 1);
@@ -180,24 +212,24 @@ test('duplicate date keeps the form open with an error and leaves the existing h
 for (const failure of [{ code: '42501', message: 'Permission denied' }, { message: 'Network failure' }, { code: 'PGRST116', message: 'No visible rows' }]) {
   test(`failed update/delete keeps state intact (${failure.message})`, async () => {
     const db = databaseFixture();
-    await db.api.createHoliday({ date: '2026-10-01', title: 'เดิม' });
+    await db.api.createHoliday({ date: `${CURRENT_YEAR}-10-01`, title: 'เดิม' });
     const page = mountHolidayPage(db.api, await db.api.fetchAllHolidays());
     db.control.failure = failure;
-    page.edit('เดิม'); page.fill('2026-10-02', 'ใหม่'); await page.save();
+    page.edit('เดิม'); page.fill(`${CURRENT_YEAR}-10-02`, 'ใหม่'); await page.save();
     assert.equal(page.isOpen(), true);
     assert.ok(page.alert());
-    assert.equal(page.rows()[0].date, '2026-10-01');
+    assert.equal(page.rows()[0].date, `${CURRENT_YEAR}-10-01`);
     page.find(n => n.props['aria-label'] === 'ปิดหน้าต่างวันหยุด').props.onClick();
     await page.remove('เดิม');
     assert.equal(page.rows().length, 1);
     assert.ok(page.alert());
-    assert.equal((await db.api.fetchAllHolidays())[0].date, '2026-10-01');
+    assert.equal((await db.api.fetchAllHolidays())[0].date, `${CURRENT_YEAR}-10-01`);
   });
 }
 
 test('cancel deletion sends no database mutation', async () => {
   const db = databaseFixture();
-  await db.api.createHoliday({ date: '2026-10-01', title: 'เดิม' });
+  await db.api.createHoliday({ date: `${CURRENT_YEAR}-10-01`, title: 'เดิม' });
   const page = mountHolidayPage(db.api, await db.api.fetchAllHolidays(), async () => false);
   const before = db.calls.length;
   await page.remove('เดิม');
@@ -207,21 +239,21 @@ test('cancel deletion sends no database mutation', async () => {
 
 test('update/delete of a missing row fails instead of reporting success', async () => {
   const { api } = databaseFixture();
-  await assert.rejects(api.updateHoliday('missing', { date: '2026-10-01', title: 'ใหม่' }), e => e.code === 'PGRST116');
+  await assert.rejects(api.updateHoliday('missing', { date: `${CURRENT_YEAR}-10-01`, title: 'ใหม่' }), e => e.code === 'PGRST116');
   await assert.rejects(api.deleteHoliday('missing'), e => e.code === 'PGRST116');
 });
 
 test('reject invalid dates/empty titles and sort changed dates consistently', async () => {
   const db = databaseFixture();
-  for (const date of ['2026-02-30', '', '2026-13-01']) {
+  for (const date of [`${CURRENT_YEAR}-02-30`, '', `${CURRENT_YEAR}-13-01`]) {
     await assert.rejects(db.api.createHoliday({ date, title: 'ทดสอบ' }), /วันที่/);
   }
-  await assert.rejects(db.api.createHoliday({ date: '2026-10-01', title: '   ' }), /ชื่อวันหยุด/);
+  await assert.rejects(db.api.createHoliday({ date: `${CURRENT_YEAR}-10-01`, title: '   ' }), /ชื่อวันหยุด/);
   assert.equal(db.calls.length, 0);
-  await db.api.createHoliday({ date: '2026-10-01', title: 'หนึ่ง' });
-  await db.api.createHoliday({ date: '2026-10-02', title: 'สอง' });
+  await db.api.createHoliday({ date: `${CURRENT_YEAR}-10-01`, title: 'หนึ่ง' });
+  await db.api.createHoliday({ date: `${CURRENT_YEAR}-10-02`, title: 'สอง' });
   const page = mountHolidayPage(db.api, await db.api.fetchAllHolidays());
-  page.edit('สอง'); page.fill('2026-09-30', 'สอง'); await page.save();
-  assert.equal(page.rows()[0].date, '2026-09-30');
-  assert.equal((await db.api.fetchAllHolidays())[0].date, '2026-09-30');
+  page.edit('สอง'); page.fill(`${CURRENT_YEAR}-09-30`, 'สอง'); await page.save();
+  assert.equal(page.rows()[0].date, `${CURRENT_YEAR}-09-30`);
+  assert.equal((await db.api.fetchAllHolidays())[0].date, `${CURRENT_YEAR}-09-30`);
 });

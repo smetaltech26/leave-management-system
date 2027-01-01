@@ -8,10 +8,10 @@
 
 ## 1. สภาพแวดล้อม & สถานะล่าสุด
 
-- **Local Branch:** `main` (Commits: `952880e`, `a5fda72`, `dda909d`, `af3364a`, `a01ce8c`, `b918181`, `1732bde`, `ab7a496`, `a2e3cc8`, `ab5968c`, `f1f585c`, `f5d1dad`, `506c1a3`, `64e096f`, `908003f` — **Push ขึ้น `origin/main` และ Deploy GitHub Pages แล้ว**)
+- **Local Branch:** `main` (Commits: `952880e`, `a5fda72`, `dda909d`, `af3364a`, `a01ce8c`, `b918181`, `1732bde`, `ab7a496`, `a2e3cc8`, `ab5968c`, `f1f585c`, `f5d1dad`, `506c1a3`, `64e096f`, `908003f`, `4ecde2a` + Commit Excel Date Export — **Push ขึ้น `origin/main` และ Deploy GitHub Pages แล้ว**)
 - **Supabase Project:** `jkndpfqefprfrnftqqxs`
-- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-5K4714X-.js` (`4.31s`)
-- **Automated Tests ล่าสุด:** **54/54 passed**
+- **Production Build ล่าสุดที่ผ่าน:** `dist/assets/index-KZvMZG6V.js` (`4.60s`)
+- **Automated Tests ล่าสุด:** **55/55 passed**
 - **ข้อมูลทดสอบในฐานข้อมูล:** ตรวจแล้วว่าตาราง `public.employee_discipline_records` มี **0 แถว** (ไม่มีรายการทดสอบตกค้าง)
 
 ---
@@ -103,6 +103,7 @@
   - กู้คืนวันหยุดปี `2026` จากโปสเตอร์ประกาศทางการครบ **36 วัน** (`19 นักขัตฤกษ์` + `17 วันหยุดบริษัทฯ`) โดยไม่กระทบวันหยุดปี `2027` (`36 วัน`) รวมทั้งหมด **`72 วัน`** ใน `public.holidays`
   - เพิ่ม Dropdown เลือกปี (เปิดมาแสดงปีปัจจุบัน), ล็อกปีที่ผ่านมาแล้วอัตโนมัติ (`🔒` ปิดเพิ่ม/แก้ไข/ลบ พร้อมปุ่ม **`ปลดล็อกชั่วคราว`** / **`ล็อกกลับ`**) และปุ่ม **`คัดลอกวันหยุดจากปีก่อน`** สำหรับปีใหม่ที่ยังว่างอยู่
   - อัปเดตชุดทดสอบ `tests/holiday-persistence.test.cjs` ให้ใช้ปีแบบไดนามิกและทดสอบการล็อก/ปลดล็อกปีเก่าครบถ้วน
+- **ส่งออกวันที่ใน Excel เป็นชนิด Date แท้ครบทั้ง 3 รายงาน (`reportExport.js`, `attendance-score.test.cjs`, `annual-leave-report.test.cjs`):** เพิ่ม `parseExcelDateSerial()` และอัปเกรด `buildCenteredXlsxBytes()` ให้แปลงคอลัมน์วันที่ (`วันที่เริ่ม`, `วันที่สิ้นสุด`, `วันที่เริ่มมีสิทธิ์`) เป็น Excel 1900 Date Serial พร้อม Format `dd/mm/yyyy` กึ่งกลาง (รองรับ พ.ศ. และอธิกสุรทิน) เพื่อให้ Excel แสดง `Date Filters` แยก **ปี → เดือน → วัน** ได้ทันที
 
 ---
 
@@ -145,5 +146,5 @@
 ## 5. สถานะการ Deploy
 
 1. ตรวจแล้วว่า `employee_discipline_records` มี **0 แถว** (ไม่มีรายการทดสอบตกค้าง)
-2. ผ่านการตรวจสอบ Regression เทียบ `origin/main`, Unit Tests **54/54 passed** และ `npm run build` สำเร็จ (`dist/assets/index-5K4714X-.js`)
-3. Push `main` ขึ้น `origin/main` และ Deploy ขึ้น GitHub Pages (`https://smetaltech26.github.io/leave-management-system/`) เรียบร้อยแล้วถึง Commit `908003f` เมื่อ 1 ม.ค. 2027
+2. ผ่านการตรวจสอบ Regression เทียบ `origin/main`, Unit Tests **55/55 passed** และ `npm run build` สำเร็จ (`dist/assets/index-KZvMZG6V.js`)
+3. Push `main` ขึ้น `origin/main` และ Deploy ขึ้น GitHub Pages (`https://smetaltech26.github.io/leave-management-system/`) เรียบร้อยแล้วเมื่อ 1 ม.ค. 2027

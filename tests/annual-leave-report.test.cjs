@@ -95,7 +95,7 @@ test('annual leave report Excel export centers every header and body cell across
       usedDays: 2,
       pendingUsedDays: 0,
       remainingDays: 4,
-      effectiveDate: null
+      effectiveDate: '2026-01-01'
     }
   ]);
   const summary = mod.buildRemainingAnnualLeaveDeptSummaryRows([
@@ -116,8 +116,16 @@ test('annual leave report Excel export centers every header and body cell across
   const cfb = XLSX.CFB.read(bytes, { type: 'array' });
   const decoder = new TextDecoder('utf-8');
   const stylesXml = decoder.decode(new Uint8Array(XLSX.CFB.find(cfb, '/xl/styles.xml').content));
-  assert.equal((stylesXml.match(/<alignment horizontal="center" vertical="center"\/>/g) || []).length, 2);
+  assert.equal((stylesXml.match(/<alignment horizontal="center" vertical="center"\/>/g) || []).length, 3);
   assert.ok(stylesXml.includes('<font><b/>'));
+  assert.ok(stylesXml.includes('formatCode="dd/mm/yyyy"'));
+
+  const parsedRaw = XLSX.read(bytes, { type: 'array', cellNF: true });
+  const effCell = parsedRaw.Sheets['รายงานพักร้อนคงเหลือ'].K2;
+  assert.equal(effCell.t, 'n');
+  assert.equal(effCell.v, 46023); // 2026-01-01 exact Excel 1900-system serial
+  assert.equal(effCell.z, 'dd/mm/yyyy');
+  assert.equal(effCell.w, '01/01/2026');
 
   for (const sheetPath of ['/xl/worksheets/sheet1.xml', '/xl/worksheets/sheet2.xml']) {
     const xml = decoder.decode(new Uint8Array(XLSX.CFB.find(cfb, sheetPath).content));

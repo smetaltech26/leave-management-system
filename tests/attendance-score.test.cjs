@@ -375,8 +375,9 @@ test('buildCenteredXlsxBytes centers all header and body cells across multiple s
   const decoder = new TextDecoder('utf-8');
   const stylesXml = decoder.decode(new Uint8Array(XLSX.CFB.find(cfb, '/xl/styles.xml').content));
   const alignMatches = stylesXml.match(/<alignment horizontal="center" vertical="center"\/>/g) || [];
-  assert.equal(alignMatches.length, 2);
+  assert.equal(alignMatches.length, 3);
   assert.ok(stylesXml.includes('<font><b/>'));
+  assert.ok(stylesXml.includes('formatCode="dd/mm/yyyy"'));
 
   for (const sheetPath of ['/xl/worksheets/sheet1.xml', '/xl/worksheets/sheet2.xml']) {
     const xml = decoder.decode(new Uint8Array(XLSX.CFB.find(cfb, sheetPath).content));
@@ -535,4 +536,160 @@ test('dashboard score visibility helpers normalize Employee->User and toggle sin
   assert.equal(appended.length, 2);
   assert.equal(utils.isDashboardScoreCardVisible(appended, utils.DASHBOARD_SCORE_SALARY_PERM_ID, 'SuperAdmin'), false);
   assert.equal(utils.isDashboardScoreCardVisible(appended, utils.DASHBOARD_SCORE_BONUS_PERM_ID, 'User'), false);
+});
+
+test('parseExcelDateSerial and buildCenteredXlsxBytes export native Excel dates across all 3 report builders', async () => {
+  const XLSX = require('xlsx');
+  const {
+    parseExcelDateSerial,
+    buildCenteredXlsxBytes,
+    buildReportDetailRows
+  } = await loadEsm('src/lib/reportExport.js');
+  const { buildDisciplineExportDetailRows } = await loadEsm('src/lib/disciplineReportExport.js');
+  const { buildRemainingAnnualLeaveExportRows } = await loadEsm('src/lib/annualLeaveReportExport.js');
+
+  assert.equal(parseExcelDateSerial('25/12/2026'), 46381);
+  assert.equal(parseExcelDateSerial('2026-12-25'), 46381);
+  assert.equal(parseExcelDateSerial('12/10/2569'), parseExcelDateSerial('2026-10-12'));
+  assert.equal(parseExcelDateSerial('29/02/2028') !== null, true);
+  assert.equal(parseExcelDateSerial('31/02/2026'), null);
+  assert.equal(parseExcelDateSerial('29/02/2026'), null);
+  assert.equal(parseExcelDateSerial('-'), null);
+  assert.equal(parseExcelDateSerial('101'), null);
+
+  const users = [{ id: 'U1', employee_id: '101', fullname: 'สมชาย', agency_id: 'A1', department_id: 'D1' }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      buildReportDetailRows(
+        [
+          {
+            id: 'LEV-0001',
+            user_id: 'U1',
+            leave_type: 'ลาพักร้อน',
+            date_start: '2026-12-25',
+            date_end: '2027-01-01',
+            leave_duration: 2,
+            leave_period: 'Full',
+            description: 'ทดสอบ',
+            status: 'Approved'
+          },
+          {
+            id: 'LEV-0002',
+            user_id: 'U1',
+            leave_type: 'ลาป่วยมีใบรับรองแพทย์',
+            date_start: '2569-10-12',
+            date_end: '2028-02-29',
+            leave_duration: 1,
+            leave_period: 'Full',
+            description: 'ไม่ใช่วันที่: 31/02/2026',
+            status: 'Approved'
+          }
+        ],
+        users
+      )
+    ),
+    'รายงานการลา'
+  );
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      buildDisciplineExportDetailRows(
+        [
+          {
+            sourceLabel: 'บันทึกใหม่',
+            user_id: 'U1',
+            typeLabel: 'มาสาย',
+            date_start: '2026-11-21',
+            date_end: '2026-11-21',
+            late_time: '08:15',
+            quantity: 1,
+            unit: 'วัน',
+            deduction: 0.25,
+            note: 'รถติด'
+          }
+        ],
+        users,
+        [{ id: 'A1', name: 'SMT' }],
+        [{ id: 'D1', name: 'HR' }]
+      )
+    ),
+    'รายงานขาด มาสาย ใบเตือน'
+  );
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(
+      buildRemainingAnnualLeaveExportRows([
+        {
+          employeeId: '101',
+          fullname: 'สมชาย',
+          agencyName: 'SMT',
+          departmentName: 'HR',
+          year: 2027,
+          maxDays: 6,
+          usedDays: 1,
+          pendingUsedDays: 0,
+          remainingDays: 5,
+          effectiveDate: '2027-01-15'
+        }
+      ])
+    ),
+    'รายงานพักร้อนคงเหลือ'
+  );
+
+  const bytes = buildCenteredXlsxBytes(XLSX, wb);
+  const parsedRaw = XLSX.read(bytes, { type: 'array', cellNF: true });
+  const parsed = XLSX.read(bytes, { type: 'array', cellDates: true, cellNF: true });
+
+  const checkDate = (sheetName, addr, y, m, d) => {
+    const rawCell = parsedRaw.Sheets[sheetName][addr];
+    assert.ok(rawCell, `Missing raw cell ${sheetName}!${addr}`);
+    assert.equal(rawCell.t, 'n', `${sheetName}!${addr} raw Excel cell must be numeric serial`);
+    const dd = String(d).padStart(2, '0');
+    const mm = String(m).padStart(2, '0');
+    const expectedIso = `${String(y).padStart(4, '0')}-${mm}-${dd}`;
+    assert.equal(rawCell.v, parseExcelDateSerial(expectedIso));
+    assert.equal(rawCell.z, 'dd/mm/yyyy');
+    assert.equal(rawCell.w, `${dd}/${mm}/${y}`);
+
+    const cell = parsed.Sheets[sheetName][addr];
+    assert.ok(cell, `Missing cell ${sheetName}!${addr}`);
+    assert.equal(cell.t, 'd', `${sheetName}!${addr} should be parsed as Excel Date`);
+    assert.equal(cell.z, 'dd/mm/yyyy');
+  };
+
+  checkDate('รายงานการลา', 'F2', 2026, 12, 25);
+  checkDate('รายงานการลา', 'G2', 2027, 1, 1);
+  checkDate('รายงานการลา', 'F3', 2026, 10, 12);
+  checkDate('รายงานการลา', 'G3', 2028, 2, 29);
+  assert.equal(parsed.Sheets['รายงานการลา'].J3.t, 's');
+  assert.equal(parsed.Sheets['รายงานการลา'].F1.t, 's');
+
+  checkDate('รายงานขาด มาสาย ใบเตือน', 'H2', 2026, 11, 21);
+  checkDate('รายงานขาด มาสาย ใบเตือน', 'I2', 2026, 11, 21);
+
+  checkDate('รายงานพักร้อนคงเหลือ', 'K2', 2027, 1, 15);
+  assert.equal(parsed.Sheets['รายงานพักร้อนคงเหลือ'].B2.t, 's');
+
+  // Verify XML style indices dynamically from styles.xml: header (bold+center), date (dd/mm/yyyy+center), body (center)
+  const cfb = XLSX.CFB.read(bytes, { type: 'array' });
+  const decoder = new TextDecoder('utf-8');
+  const stylesXml = decoder.decode(new Uint8Array(XLSX.CFB.find(cfb, '/xl/styles.xml').content));
+  const cellXfsBlock = stylesXml.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/)[2];
+  const xfs = cellXfsBlock.match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g) || [];
+  const totalXfs = xfs.length;
+  const bodyIdx = totalXfs - 3;
+  const headerIdx = totalXfs - 2;
+  const dateIdx = totalXfs - 1;
+  assert.ok(xfs[dateIdx].includes('applyNumberFormat="1"'));
+  assert.ok(xfs[dateIdx].includes('horizontal="center" vertical="center"'));
+
+  const sheet1Xml = decoder.decode(
+    new Uint8Array(XLSX.CFB.find(cfb, '/xl/worksheets/sheet1.xml').content)
+  );
+  assert.ok(new RegExp(`<c r="F1"[^>]*\\bs="${headerIdx}"`).test(sheet1Xml));
+  assert.ok(new RegExp(`<c r="F2"[^>]*\\bs="${dateIdx}"`).test(sheet1Xml));
+  assert.ok(new RegExp(`<c r="G2"[^>]*\\bs="${dateIdx}"`).test(sheet1Xml));
+  assert.ok(new RegExp(`<c r="C2"[^>]*\\bs="${bodyIdx}"`).test(sheet1Xml));
 });

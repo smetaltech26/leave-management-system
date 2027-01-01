@@ -185,13 +185,91 @@ export const computeExcelColWidths = (rows = []) => {
   });
 };
 
+const EXCEL_EPOCH_UTC_MS = Date.UTC(1899, 11, 30);
+const MS_PER_DAY = 86400000;
+
+/**
+ * แปลงข้อความวันที่ (DD/MM/YYYY หรือ YYYY-MM-DD, รองรับ พ.ศ.) เป็น Excel Date Serial (ระบบ 1900)
+ * คืนค่า null หากไม่ใช่รูปแบบวันที่จริง
+ */
+export const parseExcelDateSerial = (value) => {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  let day;
+  let month;
+  let year;
+
+  const dmyMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const ymdMatch = !dmyMatch ? trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
+  if (dmyMatch) {
+    day = Number(dmyMatch[1]);
+    month = Number(dmyMatch[2]);
+    year = Number(dmyMatch[3]);
+  } else if (ymdMatch) {
+    year = Number(ymdMatch[1]);
+    month = Number(ymdMatch[2]);
+    day = Number(ymdMatch[3]);
+  } else {
+    return null;
+  }
+
+  if (year > 2400) year -= 543;
+  if (year < 1900 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+
+  const utcMs = Date.UTC(year, month - 1, day);
+  const check = new Date(utcMs);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return Math.round((utcMs - EXCEL_EPOCH_UTC_MS) / MS_PER_DAY);
+};
+
 /**
  * จัดแนวข้อความทุกเซลล์ในไฟล์ .xlsx ให้อยู่กึ่งกลางทั้งแนวนอนและแนวตั้ง
- * (แถวหัวตารางตัวหนา + กึ่งกลาง / แถวข้อมูลปกติ + กึ่งกลาง)
- * ใช้ XLSX.CFB ที่มีมาในแพ็กเกจ xlsx โดยไม่ต้องติดตั้งแพ็กเกจเพิ่ม
+ * และแปลงคอลัมน์วันที่ (DD/MM/YYYY หรือ YYYY-MM-DD) ให้เป็น Excel Date แท้ๆ (format dd/mm/yyyy)
+ * เพื่อให้ตัวกรองใน Excel จัดกลุ่มเป็น ปี -> เดือน -> วัน และเรียงลำดับตามวันที่ได้ทันที
  */
 export const buildCenteredXlsxBytes = (XLSX, workbook) => {
-  const raw = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+  const dateCellRefsBySheetIdx = [];
+  const clonedSheets = {};
+
+  (workbook.SheetNames || []).forEach((sheetName, sheetIdx) => {
+    const srcSheet = workbook.Sheets[sheetName];
+    const clonedSheet = { ...srcSheet };
+    const dateRefs = new Set();
+
+    for (const key of Object.keys(srcSheet || {})) {
+      if (key.startsWith('!')) continue;
+      const addrMatch = key.match(/^([A-Z]+)(\d+)$/);
+      if (!addrMatch || Number(addrMatch[2]) < 2) continue;
+
+      const cell = srcSheet[key];
+      if (!cell || cell.t !== 's') continue;
+
+      const serial = parseExcelDateSerial(cell.v);
+      if (serial === null) continue;
+
+      clonedSheet[key] = { t: 'n', v: serial, z: 'dd/mm/yyyy' };
+      dateRefs.add(key);
+    }
+
+    clonedSheets[sheetName] = clonedSheet;
+    dateCellRefsBySheetIdx[sheetIdx] = dateRefs;
+  });
+
+  const clonedWorkbook = {
+    ...workbook,
+    Sheets: clonedSheets
+  };
+
+  const raw = XLSX.write(clonedWorkbook, { bookType: 'xlsx', type: 'array' });
   const cfb = XLSX.CFB.read(new Uint8Array(raw), { type: 'array' });
   const decoder = new TextDecoder('utf-8');
   const encoder = new TextEncoder();
@@ -202,6 +280,26 @@ export const buildCenteredXlsxBytes = (XLSX, workbook) => {
   }
 
   let stylesXml = decoder.decode(new Uint8Array(stylesEntry.content));
+
+  // เพิ่มรูปแบบวันที่ dd/mm/yyyy ใน <numFmts> แบบไม่ชนกับ numFmtId เดิม
+  let dateNumFmtId = 164;
+  const numFmtsMatch = stylesXml.match(/<numFmts count="(\d+)">([\s\S]*?)<\/numFmts>/);
+  if (numFmtsMatch) {
+    const existingCount = Number(numFmtsMatch[1]);
+    const existingIds = new Set(
+      Array.from(numFmtsMatch[2].matchAll(/numFmtId="(\d+)"/g)).map((m) => Number(m[1]))
+    );
+    while (existingIds.has(dateNumFmtId)) dateNumFmtId += 1;
+    stylesXml = stylesXml.replace(
+      /<numFmts count="\d+">[\s\S]*?<\/numFmts>/,
+      `<numFmts count="${existingCount + 1}">${numFmtsMatch[2]}<numFmt numFmtId="${dateNumFmtId}" formatCode="dd/mm/yyyy"/></numFmts>`
+    );
+  } else if (stylesXml.includes('<fonts')) {
+    stylesXml = stylesXml.replace(
+      '<fonts',
+      `<numFmts count="1"><numFmt numFmtId="${dateNumFmtId}" formatCode="dd/mm/yyyy"/></numFmts><fonts`
+    );
+  }
 
   // เพิ่มฟอนต์ตัวหนาสำหรับหัวตารางแบบ dynamic ตามจำนวนฟอนต์เดิม
   const fontsMatch = stylesXml.match(/<fonts count="(\d+)">([\s\S]*?)<\/fonts>/);
@@ -214,7 +312,7 @@ export const buildCenteredXlsxBytes = (XLSX, workbook) => {
     );
   }
 
-  // เพิ่ม cellXfs สำหรับเซลล์ข้อมูลและหัวตารางแบบ dynamic
+  // เพิ่ม cellXfs สำหรับเซลล์ข้อมูลทั่วไป, หัวตาราง และเซลล์วันที่ (กึ่งกลางทั้งหมด)
   const cellXfsMatch = stylesXml.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
   if (!cellXfsMatch) {
     return new Uint8Array(raw);
@@ -222,13 +320,15 @@ export const buildCenteredXlsxBytes = (XLSX, workbook) => {
   const existingXfCount = Number(cellXfsMatch[1]);
   const bodyStyleIdx = existingXfCount;
   const headerStyleIdx = existingXfCount + 1;
+  const dateBodyStyleIdx = existingXfCount + 2;
 
   const bodyXf = `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>`;
   const headerXf = `<xf numFmtId="0" fontId="${headerFontId}" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>`;
+  const dateBodyXf = `<xf numFmtId="${dateNumFmtId}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>`;
 
   stylesXml = stylesXml.replace(
     /<cellXfs count="\d+">[\s\S]*?<\/cellXfs>/,
-    `<cellXfs count="${existingXfCount + 2}">${cellXfsMatch[2]}${bodyXf}${headerXf}</cellXfs>`
+    `<cellXfs count="${existingXfCount + 3}">${cellXfsMatch[2]}${bodyXf}${headerXf}${dateBodyXf}</cellXfs>`
   );
 
   stylesEntry.content = encoder.encode(stylesXml);
@@ -236,15 +336,22 @@ export const buildCenteredXlsxBytes = (XLSX, workbook) => {
 
   // ใส่ style index ให้ทุกเซลล์ในทุก worksheet (แทนที่ s="..." เดิมอย่างปลอดภัยถ้ามี)
   for (const fullPath of cfb.FullPaths) {
-    if (!/^Root Entry\/xl\/worksheets\/sheet\d+\.xml$/i.test(fullPath)) continue;
+    const sheetMatch = fullPath.match(/^Root Entry\/xl\/worksheets\/sheet(\d+)\.xml$/i);
+    if (!sheetMatch) continue;
+    const sheetIdx = Number(sheetMatch[1]) - 1;
+    const dateRefs = dateCellRefsBySheetIdx[sheetIdx] || new Set();
+
     const sheetEntry = XLSX.CFB.find(cfb, fullPath);
     if (!sheetEntry) continue;
 
     let sheetXml = decoder.decode(new Uint8Array(sheetEntry.content));
     sheetXml = sheetXml.replace(/<row r="(\d+)"([^>]*)>([\s\S]*?)<\/row>/g, (_m, rowNum, rowAttrs, rowInner) => {
-      const styleIdx = rowNum === '1' ? headerStyleIdx : bodyStyleIdx;
+      const isHeader = rowNum === '1';
       const styledInner = rowInner.replace(/<c\b([^>]*)>/g, (_cm, cellAttrs) => {
         const cleanedAttrs = cellAttrs.replace(/\s+s="\d+"/g, '');
+        if (isHeader) return `<c${cleanedAttrs} s="${headerStyleIdx}">`;
+        const refMatch = cleanedAttrs.match(/\br="([A-Z]+\d+)"/);
+        const styleIdx = refMatch && dateRefs.has(refMatch[1]) ? dateBodyStyleIdx : bodyStyleIdx;
         return `<c${cleanedAttrs} s="${styleIdx}">`;
       });
       return `<row r="${rowNum}"${rowAttrs}>${styledInner}</row>`;
